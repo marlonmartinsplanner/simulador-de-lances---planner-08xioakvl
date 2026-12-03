@@ -1434,7 +1434,25 @@
       <button data-p="venc">8 · Vencida</button>
       <button data-p="ind">9 · Indicadores</button>
       <button data-p="rel">10 · Relatórios</button>
+      <button data-p="auditoria">Auditoria</button>
       <button data-p="legal">Base legal</button>
+      <span class="sep" style="display: inline-block; width: 14px"></span>
+      <label for="selLicitacao" style="font-size: 11px; color: var(--txt2); align-self: center"
+        >Licitação:</label
+      >
+      <select
+        id="selLicitacao"
+        data-aud-ignore="1"
+        style="font-size: 12px; padding: 6px 8px; max-width: 220px; align-self: center"
+      ></select>
+      <button
+        data-p="nova"
+        id="btnNovaLicitacao"
+        title="Criar uma nova licitação"
+        style="align-self: center"
+      >
+        ＋ Nova Licitação
+      </button>
     </div>
 
     <main>
@@ -1574,6 +1592,24 @@
             <button class="act ghost sm" id="btnIniIrAcomp">Ver acompanhamento</button>
             <button class="act ghost sm" id="btnIniBackup">Baixar backup completo</button>
           </div>
+        </div>
+        <!-- seletor de licitação ativa -->
+        <div class="card" style="margin-bottom: 14px">
+          <div class="row" style="align-items: center; gap: 10px; flex-wrap: wrap">
+            <span style="font-size: 12px; color: var(--txt2)">Licitação ativa:</span>
+            <b id="iniLicitacaoNome" style="font-size: 13.5px">—</b>
+            <span id="iniLicitacaoResumo" style="font-size: 11.5px; color: var(--txt2)"></span>
+            <span style="flex: 1"></span>
+            <button
+              class="act sm"
+              id="btnInicioNovaLic"
+              title="Gera um conjunto novo de dados para a próxima licitação"
+            >
+              ＋ Nova Licitação
+            </button>
+            <button class="act ghost sm" id="btnInicioLerLic">Abrir/gerenciar…</button>
+          </div>
+          <div id="iniLicitacoes" style="margin-top: 10px"></div>
         </div>
       </section>
 
@@ -1819,6 +1855,49 @@
 
       <!-- ===================== 3. DISPUTA ===================== -->
       <section class="panel" id="p-disputa">
+        <div class="card" id="disputaParticipantes">
+          <h2><span class="n">0</span>Identificação na disputa</h2>
+          <p class="sub">
+            Números de contexto da sessão: quantos fornecedores participam e qual a posição de
+            chamada da plataforma para nós. Ficam salvos nesta licitação.
+          </p>
+          <div class="grid g2">
+            <div>
+              <label for="inParticipantes">Número de participantes</label>
+              <input
+                id="inParticipantes"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder="ex.: 5"
+                style="font-size: 15px; padding: 10px 12px"
+              />
+              <div class="hint">Total de fornecedores que disputam esta sessão.</div>
+            </div>
+            <div>
+              <label for="inFornecedorNum">Somos o Fornecedor N</label>
+              <input
+                id="inFornecedorNum"
+                type="number"
+                min="1"
+                step="1"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder="ex.: 2"
+                style="font-size: 15px; padding: 10px 12px"
+              />
+              <div class="hint" id="fornecedorNumHint">Exemplo: 2 → Somos o Fornecedor 2</div>
+            </div>
+          </div>
+          <div
+            class="alerta a-info"
+            id="disputaParticipantesResumo"
+            style="margin-top: 10px; display: none"
+          ></div>
+        </div>
+
         <div id="avisoConfig" style="margin-bottom: 12px"></div>
 
         <div class="crono-dupla" id="cronosWrap"></div>
@@ -2540,6 +2619,32 @@
         </div>
       </section>
 
+      <!-- ===================== AUDITORIA ===================== -->
+      <section class="panel" id="p-auditoria">
+        <div class="card">
+          <h2>Auditoria — quem fez o quê e quando</h2>
+          <p class="sub">
+            Registra as ações feitas neste navegador (multi-licitação, resultado, NOSSO valor,
+            posição e dados da disputa), em ordem decrescente. O log fica salvo neste navegador
+            (máx. 500 eventos).
+          </p>
+          <div class="row" style="align-items: center; gap: 10px; flex-wrap: wrap">
+            <label for="audQuem" style="font-size: 12px; color: var(--txt2)"
+              >Nome do usuário:</label
+            >
+            <input
+              id="audQuem"
+              autocomplete="off"
+              placeholder="Usuário"
+              style="font-size: 12px; padding: 7px 9px; width: 220px"
+            />
+            <button class="act ghost sm" id="btnAudExport">Exportar CSV</button>
+            <button class="act ghost sm" id="btnAudLimpar">Limpar log</button>
+          </div>
+          <div id="audLista" style="margin-top: 12px; overflow-x: auto"></div>
+        </div>
+      </section>
+
       <!-- ===================== 7. BASE LEGAL ===================== -->
       <section class="panel" id="p-legal">
         <div class="card">
@@ -3237,6 +3342,354 @@
             avisoArmazem()
           }
         }
+
+        /* ---------- multi-licitação ---------- */
+        /* planner.lances.licitacoes.v1 = [{id, nome, criadaEm, snapshot}]
+           snapshot guarda o estado inteiro da licitação (S, histórico, indicadores,
+           taxa de sucesso e check-list) para poder alternar entre elas sem perder nada. */
+        var LK = 'planner.lances.licitacoes.v1'
+        function lerLics() {
+          try {
+            var r = localStorage.getItem(LK)
+            return r ? JSON.parse(r) : []
+          } catch (e) {
+            return []
+          }
+        }
+        function gravarLics(l) {
+          try {
+            localStorage.setItem(LK, JSON.stringify(l))
+          } catch (e) {}
+        }
+        function idLicitacaoAtiva() {
+          try {
+            return localStorage.getItem(LK + '.ativa')
+          } catch (e) {
+            return null
+          }
+        }
+        function definirLicitacaoAtiva(id) {
+          try {
+            localStorage.setItem(LK + '.ativa', id)
+          } catch (e) {}
+        }
+        var IND = 'planner.lances.ind.v1'
+        var CHK = 'planner.lances.checklist.v1'
+        var CK = 'planner.lances.cronos.v1'
+        var AUD = 'planner.lances.auditoria.v1'
+        function snapshotLicitacao() {
+          var ind = null
+          try {
+            ind = localStorage.getItem(IND)
+          } catch (e) {}
+          var chk = null
+          try {
+            chk = localStorage.getItem(CHK)
+          } catch (e) {}
+          var cron = null
+          try {
+            cron = localStorage.getItem(CK)
+          } catch (e) {}
+          return { S: JSON.parse(JSON.stringify(S)), ind: ind, chk: chk, cronos: cron }
+        }
+        function aplicarSnapshotLicitacao(snap) {
+          if (!snap) return
+          if (snap.S) {
+            Object.keys(S).forEach(function (k) {
+              delete S[k]
+            })
+            Object.keys(snap.S).forEach(function (k) {
+              S[k] = snap.S[k]
+            })
+            save()
+          }
+          try {
+            if (snap.ind == null) localStorage.removeItem(IND)
+            else localStorage.setItem(IND, snap.ind)
+          } catch (e) {}
+          try {
+            if (snap.chk == null) localStorage.removeItem(CHK)
+            else localStorage.setItem(CHK, snap.chk)
+          } catch (e) {}
+          try {
+            if (snap.cronos == null) localStorage.removeItem(CK)
+            else localStorage.setItem(CK, snap.cronos)
+          } catch (e) {}
+        }
+        /* salva o estado atual no registro da licitação ativa */
+        function salvarLicitacaoAtual() {
+          var lics = lerLics()
+          var id = idLicitacaoAtiva()
+          if (!lics.length) return
+          if (!id) {
+            id = lics[0].id
+            definirLicitacaoAtiva(id)
+          }
+          lics.forEach(function (l) {
+            if (l.id === id) l.snapshot = snapshotLicitacao()
+          })
+          gravarLics(lics)
+        }
+        function novaLicitacao() {
+          var atual = lerLics()
+          var ativa = idLicitacaoAtiva()
+          if (ativa) salvarLicitacaoAtual()
+          var nome = prompt('Nome da nova licitação (ex.: Certame 1/2026 – Prefeitura):', '')
+          if (nome == null) return
+          nome = (nome || '').trim()
+          if (!nome) nome = 'Licitação ' + (atual.length + 1)
+          var nova = {
+            id: 'lic_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            nome: nome,
+            criadaEm: new Date().toISOString(),
+            snapshot: { S: null, ind: null, chk: null, cronos: null },
+          }
+          atual.push(nova)
+          gravarLics(atual)
+          definirLicitacaoAtiva(nova.id)
+          /* zera tudo: S novo, histórico e indicadores vazios */
+          Object.keys(S).forEach(function (k) {
+            delete S[k]
+          })
+          Object.keys(novoS()).forEach(function (k) {
+            S[k] = novoS()[k]
+          })
+          try {
+            localStorage.removeItem('planner.lances.historico.v1')
+          } catch (e) {}
+          try {
+            localStorage.removeItem(IND)
+          } catch (e) {}
+          try {
+            localStorage.removeItem(CHK)
+          } catch (e) {}
+          try {
+            localStorage.removeItem(CK)
+          } catch (e) {}
+          regAud('Início', 'Criou licitação ' + nome, 'conjunto de dados novo e vazio')
+          render()
+          irPara('inicio')
+          status(
+            'Nova licitação criada: <b>' + esc(nome) + '</b>. Abas zeradas para o novo certame.',
+            'ok',
+          )
+        }
+        function novoS() {
+          return {
+            certame: '',
+            orgao: '',
+            sessao: '',
+            plataforma: '',
+            inicial: 0,
+            orcamento: 0,
+            interv: 0,
+            tipo: 'R$',
+            extra: 0,
+            piso: 0,
+            objeto: 'Obras/Serviços de Engenharia',
+            criterio: 'Menor preço',
+            modo: 'Aberto',
+            rodadas: [],
+            extr: null,
+            escada: null,
+            numParticipantes: null,
+            fornecedorNum: null,
+          }
+        }
+        /* troca para a licitação escolhida no alternador */
+        function trocarLicitacao(id) {
+          var lics = lerLics()
+          var alvo = null
+          lics.forEach(function (l) {
+            if (l.id === id) alvo = l
+          })
+          if (!alvo) return
+          salvarLicitacaoAtual()
+          definirLicitacaoAtiva(id)
+          if (alvo.snapshot) aplicarSnapshotLicitacao(alvo.snapshot)
+          else {
+            Object.keys(S).forEach(function (k) {
+              delete S[k]
+            })
+            Object.keys(novoS()).forEach(function (k) {
+              S[k] = novoS()[k]
+            })
+            try {
+              localStorage.removeItem('planner.lances.historico.v1')
+            } catch (e) {}
+            try {
+              localStorage.removeItem(IND)
+            } catch (e) {}
+            try {
+              localStorage.removeItem(CHK)
+            } catch (e) {}
+            try {
+              localStorage.removeItem(CK)
+            } catch (e) {}
+          }
+          regAud('Início', 'Alternou para a licitação ' + alvo.nome, '')
+          render()
+        }
+        function excluirLicitacao(id) {
+          var lics = lerLics()
+          if (lics.length <= 1) {
+            alert('Esta é a única licitação — não pode ser excluída.')
+            return
+          }
+          var alvo = null
+          lics.forEach(function (l) {
+            if (l.id === id) alvo = l
+          })
+          if (!alvo) return
+          if (!confirm('Excluir a licitação "' + alvo.nome + '" e o snapshot dela?')) return
+          var restantes = lics.filter(function (l) {
+            return l.id !== id
+          })
+          gravarLics(restantes)
+          regAud('Início', 'Excluiu licitação ' + alvo.nome, '')
+          if (idLicitacaoAtiva() === id) {
+            definirLicitacaoAtiva(restantes[0].id)
+            trocarLicitacao(restantes[0].id)
+          }
+          renderLicitacaoUI()
+        }
+        function renomearLicitacao(id) {
+          var lics = lerLics()
+          var alvo = null
+          lics.forEach(function (l) {
+            if (l.id === id) alvo = l
+          })
+          if (!alvo) return
+          var nome = prompt('Novo nome da licitação:', alvo.nome)
+          if (nome == null) return
+          nome = (nome || '').trim()
+          if (!nome) return
+          lics.forEach(function (l) {
+            if (l.id === id) l.nome = nome
+          })
+          gravarLics(lics)
+          regAud('Início', 'Renomeou licitação para ' + nome, '')
+          renderLicitacaoUI()
+          renderInicio()
+        }
+        /* UI: alternador no topo e cartão na aba Início */
+        function renderLicitacaoUI() {
+          var lics = lerLics()
+          var ativa = idLicitacaoAtiva()
+          var sel = $('selLicitacao')
+          if (sel) {
+            sel.innerHTML = lics
+              .map(function (l) {
+                return (
+                  '<option value="' +
+                  esc(l.id) +
+                  '"' +
+                  (l.id === ativa ? ' selected' : '') +
+                  '>' +
+                  esc(l.nome) +
+                  '</option>'
+                )
+              })
+              .join('')
+            if (!lics.length) sel.innerHTML = '<option value="">—</option>'
+          }
+          var nm = $('iniLicitacaoNome')
+          var alvo = null
+          lics.forEach(function (l) {
+            if (l.id === ativa) alvo = l
+          })
+          if (nm)
+            nm.textContent = alvo ? alvo.nome : '(sem licitação ativa — clique em Nova Licitação)'
+          var rz = $('iniLicitacaoResumo')
+          if (rz)
+            rz.textContent =
+              alvo && alvo.criadaEm
+                ? 'criada em ' + new Date(alvo.criadaEm).toLocaleDateString('pt-BR')
+                : ''
+          var lista = $('iniLicitacoes')
+          if (lista) {
+            if (!lics.length) {
+              lista.innerHTML =
+                '<div class="alerta a-info">Nenhuma licitação registrada. Clique em <b>Nova Licitação</b> para começar.</div>'
+            } else {
+              lista.innerHTML =
+                '<table style="min-width:560px"><thead><tr>' +
+                '<th>Nome</th><th style="width:120px">Criada em</th><th style="width:220px">Ações</th></tr></thead><tbody>' +
+                lics
+                  .map(function (l) {
+                    return (
+                      '<tr' +
+                      (l.id === ativa ? ' style="background:var(--bg2, #f5f5f5)"' : '') +
+                      '><td><b>' +
+                      esc(l.nome) +
+                      '</b>' +
+                      (l.id === ativa
+                        ? ' <span class="tag t-ok" style="font-size:9px">ativa</span>'
+                        : '') +
+                      '</td>' +
+                      '<td style="white-space:nowrap">' +
+                      new Date(l.criadaEm).toLocaleDateString('pt-BR') +
+                      '</td>' +
+                      '<td style="white-space:nowrap">' +
+                      (l.id !== ativa
+                        ? '<button class="act ghost sm" data-abrirlic="' +
+                          esc(l.id) +
+                          '">Abrir</button> '
+                        : '') +
+                      '<button class="act ghost sm" data-rename="' +
+                      esc(l.id) +
+                      '">Renomear</button> ' +
+                      '<button class="act ghost sm" data-dell="' +
+                      esc(l.id) +
+                      '" title="Excluir">&times;</button></td></tr>'
+                    )
+                  })
+                  .join('') +
+                '</tbody></table>'
+              lista.querySelectorAll('button[data-abrirlic]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                  trocarLicitacao(b.dataset.abrirlic)
+                  irPara('inicio')
+                })
+              })
+              lista.querySelectorAll('button[data-rename]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                  renomearLicitacao(b.dataset.rename)
+                })
+              })
+              lista.querySelectorAll('button[data-dell]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                  excluirLicitacao(b.dataset.dell)
+                })
+              })
+            }
+          }
+        }
+        /* boot: garante 1 licitação registrada (com o que já existia no navegador) */
+        ;(function garantirLicitacaoInicial() {
+          var lics = lerLics()
+          if (!lics.length) {
+            var id = 'lic_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+            gravarLics([
+              {
+                id: id,
+                nome: 'Licitação 1',
+                criadaEm: new Date().toISOString(),
+                snapshot: null,
+              },
+            ])
+            definirLicitacaoAtiva(id)
+          }
+        })()
+        $('selLicitacao').addEventListener('change', function () {
+          trocarLicitacao(this.value)
+        })
+        $('btnNovaLicitacao').addEventListener('click', novaLicitacao)
+        $('btnInicioNovaLic').addEventListener('click', novaLicitacao)
+        $('btnInicioLerLic').addEventListener('click', function () {
+          renderLicitacaoUI()
+          $('iniLicitacoes').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        })
 
         /* ---------- leitura de números digitados ---------- */
         function parseInput(str) {
@@ -3957,6 +4410,30 @@
         }
         if ($('inLance')) $('inLance').addEventListener('input', renderComparativoObra)
         $('btnRegistrar').addEventListener('click', registrar)
+        if ($('inParticipantes'))
+          $('inParticipantes').addEventListener('change', function () {
+            var v = parseInt(this.value, 10)
+            S.numParticipantes = isNaN(v) ? null : v
+            save()
+            regAud(
+              'Disputa',
+              'Alterou número de participantes',
+              S.numParticipantes == null ? '(vazio)' : String(S.numParticipantes),
+            )
+            renderDisputa()
+          })
+        if ($('inFornecedorNum'))
+          $('inFornecedorNum').addEventListener('change', function () {
+            var v = parseInt(this.value, 10)
+            S.fornecedorNum = isNaN(v) ? null : v
+            save()
+            regAud(
+              'Disputa',
+              'Definiu Somos o Fornecedor N',
+              S.fornecedorNum == null ? '(vazio)' : 'Somos o Fornecedor ' + S.fornecedorNum,
+            )
+            renderDisputa()
+          })
         $('inLance').addEventListener('keydown', function (e) {
           if (e.key === 'Enter') {
             e.preventDefault()
@@ -3987,7 +4464,33 @@
           return 't-neutro'
         }
 
+        /* ---------- disputa: participantes e fornecedor N ---------- */
+        function disputaParticipantesUI() {
+          var ip = $('inParticipantes'),
+            ifn = $('inFornecedorNum')
+          if (ip)
+            ip.value =
+              S.numParticipantes != null && S.numParticipantes !== '' ? S.numParticipantes : ''
+          if (ifn)
+            ifn.value = S.fornecedorNum != null && S.fornecedorNum !== '' ? S.fornecedorNum : ''
+          var el = $('disputaParticipantesResumo')
+          if (el) {
+            var partes = []
+            if (S.numParticipantes > 0)
+              partes.push('<b>' + S.numParticipantes + '</b> participante(s) na sessão')
+            if (S.fornecedorNum) partes.push('<b>Somos o Fornecedor ' + S.fornecedorNum + '</b>')
+            if (partes.length) {
+              el.style.display = 'block'
+              el.innerHTML = partes.join(' · ')
+            } else {
+              el.style.display = 'none'
+              el.innerHTML = ''
+            }
+          }
+        }
+
         function renderDisputa() {
+          disputaParticipantesUI()
           $('precisaParam').style.display = S.inicial ? 'none' : 'block'
           // salvaguarda: orcamento distante do inicial indica sessao antiga reaproveitada
           var av = $('avisoConfig')
@@ -5998,6 +6501,36 @@
           } catch (e) {}
         }
 
+        /* ===== auditoria: log de quem fez o quê e quando ===== */
+        var AUD = 'planner.lances.auditoria.v1'
+        function lerAud() {
+          try {
+            var r = localStorage.getItem(AUD)
+            return r ? JSON.parse(r) : []
+          } catch (e) {
+            return []
+          }
+        }
+        function gravarAud(a) {
+          try {
+            localStorage.setItem(AUD, JSON.stringify(a))
+          } catch (e) {}
+        }
+        function regAud(local, acao, detalhe) {
+          var a = lerAud()
+          a.unshift({
+            id: Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            quando: new Date().toISOString(),
+            local: local || '—',
+            acao: acao || '—',
+            detalhe: detalhe || '',
+          })
+          if (a.length > 500) a = a.slice(0, 500)
+          gravarAud(a)
+          var el = $('audLista')
+          if (el) renderAuditoria()
+        }
+
         function resumoRodadas(rs) {
           if (!rs || !rs.length) return null
           var conc = rs
@@ -6132,7 +6665,7 @@
             '<table style="min-width:940px"><thead><tr>' +
             '<th>Quando</th><th>Certame</th><th class="num">Valor inicial</th><th class="num">Rodadas</th>' +
             '<th class="num">Menor conc.</th><th class="num">Nosso</th><th class="num">Desc. final</th>' +
-            '<th class="num">Travadas</th><th>Resultado</th><th></th></tr></thead><tbody>' +
+            '<th class="num">Travadas</th><th>Resultado</th><th class="num">NOSSO valor (R$)</th><th></th></tr></thead><tbody>' +
             h
               .map(function (r) {
                 var d = r.resumo || {}
@@ -6189,6 +6722,16 @@
                     )
                   }).join('') +
                   '</select></td>' +
+                  '<td class="num"><input type="number" step="0.01" min="0" data-nossovalor="' +
+                  r.id +
+                  '" value="' +
+                  (r.nossoValorEdit != null
+                    ? r.nossoValorEdit
+                    : d.menorNosso != null
+                      ? d.menorNosso
+                      : '') +
+                  '" placeholder="—" ' +
+                  'style="font-size:11px;padding:5px 7px;width:120px;text-align:right"></td>' +
                   '<td style="white-space:nowrap"><button class="act ghost sm" data-abrir="' +
                   r.id +
                   '">Abrir</button> ' +
@@ -6221,6 +6764,38 @@
               renderMemCalc()
               renderTx()
               sincronizarIndicadores()
+            })
+          })
+          el.querySelectorAll('input[data-nossovalor]').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+              var hh = lerHist()
+              var v = parseFloat(inp.value)
+              var nv = isNaN(v) ? null : v
+              hh.forEach(function (x) {
+                if (String(x.id) !== inp.dataset.nossovalor) return
+                x.nossoValorEdit = nv
+                // valor fechado segue o NOSSO valor quando a sessão é vencedora
+                if (resultadoNormal(x.resultado) === 'VENCEDOR') x.valorFechado = nv || 0
+                // menorNosso gravado só existe se houve rodadas; o valor editado é a fonte da verdade
+                x.nossoLanceFinal = nv
+                x.resumo = x.resumo || {}
+                x.resumo.menorNossoEdit = nv
+              })
+              gravarHist(hh)
+              regAud(
+                'Histórico',
+                'NOSSO valor editado',
+                'id=' + inp.dataset.nossovalor + ' → ' + (nv == null ? '(vazio)' : money0(nv)),
+              )
+              renderHist()
+              renderDash()
+              renderMemCalc()
+              renderTx()
+              sincronizarIndicadores()
+              status(
+                'NOSSO valor atualizado. Relatórios e indicadores refletem o novo valor.',
+                'ok',
+              )
             })
           })
           el.querySelectorAll('button[data-del]').forEach(function (b) {
@@ -8274,6 +8849,18 @@
             cor: 'var(--bad)',
             desc: 'Inabilitada na documentação',
           },
+          {
+            id: 'AGUARDANDO',
+            nome: 'Aguardando Resultado',
+            cor: 'var(--azul)',
+            desc: 'Sessão encerrada, aguardando resultado oficial',
+          },
+          {
+            id: 'PERDIDA_VALOR',
+            nome: 'Perdida por valor',
+            cor: 'var(--bad)',
+            desc: 'Perdeu por valor do lance',
+          },
         ]
 
         var NATUREZAS = [
@@ -8331,7 +8918,8 @@
           var u = r.resumo || {},
             ini = r.inicial || 0
           if (u.descFinalNosso != null) return u.descFinalNosso
-          if (u.menorNosso != null && ini > 0) return (ini - u.menorNosso) / ini
+          var nos = u.menorNossoEdit != null ? u.menorNossoEdit : u.menorNosso
+          if (nos != null && ini > 0) return (ini - nos) / ini
           return null
         }
 
@@ -8368,6 +8956,9 @@
             return 'PERDIDA_RECURSO'
           if (t === 'perdida_habilitacao' || t === 'perdida por habilitação' || t === 'inabilitado')
             return 'PERDIDA_HABILITACAO'
+          if (t === 'aguardando' || t === 'aguardando resultado' || t === 'aguardando_resultado')
+            return 'AGUARDANDO'
+          if (t === 'perdida_valor' || t === 'perdida por valor') return 'PERDIDA_VALOR'
           return null
         }
         /* true quando a sessão foi vencedora, aceitando o rótulo antigo */
@@ -8395,7 +8986,7 @@
          então vitória nunca contava. Agora toda comparação passa por aqui. */
             sit = resultadoNormal(sit)
             var venceu = sit === 'VENCEDOR'
-            var nosso = u.menorNosso,
+            var nosso = u.menorNossoEdit != null ? u.menorNossoEdit : u.menorNosso,
               conc = u.ultimoConcorrente
             var porPreco = venceu && nosso != null && conc != null && nosso < conc
             var piso = r.piso || 0
@@ -8435,13 +9026,22 @@
           var perdHab = cls.filter(function (x) {
             return x._sit === 'PERDIDA_HABILITACAO'
           }).length
+          var perdVal = cls.filter(function (x) {
+            return x._sit === 'PERDIDA_VALOR'
+          }).length
           function p(n, d) {
             return d > 0 ? (n / d) * 100 : null
           }
           return {
             cls: cls,
             vencidas: venc,
-            decididas: decid,
+            decididas: decid.filter(function (x) {
+              return x._sit !== 'AGUARDANDO'
+            }),
+            aguardando: cls.filter(function (x) {
+              return x._sit === 'AGUARDANDO'
+            }).length,
+            perdida_valor: { n: perdVal, d: decid.length, valor: p(perdVal, decid.length) },
             /* usa a MESMA população da taxa de sucesso: base do dashboard + histórico,
          senão mistura duas fontes e o número sai diluído (2 de 314 em vez de 17 de 314) */
             vencida_certame: {
@@ -8504,6 +9104,7 @@
             { id: 'vencida_recurso', nm: 'Vencida por recurso', polar: 'cima' },
             { id: 'perdida_recurso', nm: 'Perdida por recurso', polar: 'baixo' },
             { id: 'perdida_habilitacao', nm: 'Perdida por habilitação', polar: 'baixo' },
+            { id: 'perdida_valor', nm: 'Perdida por valor', polar: 'baixo' },
           ]
           $('vencKpi').innerHTML = cards
             .map(function (c) {
@@ -8588,6 +9189,8 @@
                     if (!nat.length) nat.push('certame')
                   } else if (r._sit === 'PERDIDA_RECURSO') nat.push('recurso')
                   else if (r._sit === 'PERDIDA_HABILITACAO') nat.push('habilitação')
+                  else if (r._sit === 'PERDIDA_VALOR') nat.push('valor')
+                  else if (r._sit === 'AGUARDANDO') nat.push('aguardando resultado')
                   else nat.push('—')
                   return (
                     '<tr><td style="white-space:nowrap">' +
@@ -8948,6 +9551,7 @@
             '<div style="overflow-x:auto"><table style="min-width:1080px"><thead><tr>' +
             '<th style="width:96px">Data</th><th>Certame / órgão</th><th class="num">Valor</th>' +
             '<th class="num">Desc.</th><th style="width:210px">Etapa</th>' +
+            '<th style="width:110px">Posição</th>' +
             '<th style="width:200px">Prazo / observação</th><th style="width:80px"></th>' +
             '</tr></thead><tbody>' +
             lista
@@ -10407,6 +11011,8 @@
           renderAcompanhamento()
           renderVencida()
           renderResumo()
+          renderAuditoria()
+          renderLicitacaoUI()
           renderInicio()
         }
 
