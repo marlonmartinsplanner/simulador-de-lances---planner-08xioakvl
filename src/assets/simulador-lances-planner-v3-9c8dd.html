@@ -3517,17 +3517,12 @@
               S[k] = novoS()[k]
             })
             try {
-              localStorage.removeItem('planner.lances.historico.v1')
-            } catch (e) {}
-            try {
-              localStorage.removeItem(IND)
-            } catch (e) {}
-            try {
               localStorage.removeItem(CHK)
             } catch (e) {}
             try {
               localStorage.removeItem(CK)
             } catch (e) {}
+            /* histórico e indicadores permanecem: são globais */
           }
           regAud('Início', 'Alternou para a licitação ' + alvo.nome, '')
           render()
@@ -3692,6 +3687,35 @@
           renderLicitacaoUI()
           $('iniLicitacoes').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         })
+
+        /* v3.3 — migração para o histórico GLOBAL (idempotente).
+           Antes o histórico era zerado a cada troca/criação de licitação; agora é único
+           e cada registro carrega a licitação de origem. Registros antigos sem origem
+           recebem o nome da licitação ativa no momento da migração. A marca
+           planner.lances.migrado.v2 impede refazer em recarregamentos. */
+        var MK_MIGRADO = 'planner.lances.migrado.v2'
+        function migrarHistGlobal() {
+          try {
+            if (localStorage.getItem(MK_MIGRADO)) return
+            var h = lerHist()
+            var nome = nomeLicitacaoAtiva() || 'Licitação 1'
+            var mudou = false
+            h.forEach(function (r) {
+              if (!r.licitacao) {
+                r.licitacao = nome
+                mudou = true
+              }
+            })
+            if (mudou) gravarHist(h)
+            localStorage.setItem(MK_MIGRADO, new Date().toISOString())
+            regAud(
+              'Início',
+              'Migração: histórico virou global',
+              h.length + ' registro(s) marcado(s) com a licitação de origem',
+            )
+          } catch (e) {}
+        }
+        migrarHistGlobal()
 
         /* ---------- leitura de números digitados ---------- */
         function parseInput(str) {
@@ -6724,6 +6748,8 @@
             objeto: S.objeto,
             criterio: S.criterio,
             modo: S.modo,
+            licitacao: nomeLicitacaoAtiva() || '(sem licitação)',
+            licId: idLicitacaoAtiva() || '',
             rodadas: S.rodadas.slice(),
             resumo: r,
             escada: S.escada || null, // programação de lances que estava em uso
@@ -6781,8 +6807,8 @@
             return
           }
           el.innerHTML =
-            '<table style="min-width:940px"><thead><tr>' +
-            '<th>Quando</th><th>Certame</th><th class="num">Valor inicial</th><th class="num">Rodadas</th>' +
+            '<table style="min-width:1080px"><thead><tr>' +
+            '<th>Quando</th><th>Licitação</th><th>Certame</th><th class="num">Valor inicial</th><th class="num">Rodadas</th>' +
             '<th class="num">Menor conc.</th><th class="num">Nosso</th><th class="num">Desc. final</th>' +
             '<th class="num">Travadas</th><th>Resultado</th><th class="num">NOSSO valor (R$)</th><th></th></tr></thead><tbody>' +
             h
@@ -7314,6 +7340,7 @@
           }
           var cab = [
             'quando',
+            'licitacao',
             'certame',
             'orgao',
             'plataforma',
@@ -7368,6 +7395,8 @@
         var APP_KEYS = {
           sessao: 'planner.lances.v1',
           historico: 'planner.lances.historico.v1',
+          licitacoes: 'planner.lances.licitacoes.v1',
+          licitacoesAtiva: 'planner.lances.licitacoes.v1.ativa',
           indicadores: 'planner.lances.indicadores.v1',
           taxasucesso: 'planner.lances.taxasucesso.v1',
           checklist: 'planner.lances.checklist.v1',
@@ -7499,6 +7528,18 @@
                 renderInd()
                 renderTx()
                 renderAcompanhamento()
+                // registros antigos vêm sem origem: marca com a licitação ativa
+                var hh = lerHist()
+                var nomLic = nomeLicitacaoAtiva() || 'Licitação 1'
+                var mudou = false
+                hh.forEach(function (x) {
+                  if (!x.licitacao) {
+                    x.licitacao = nomLic
+                    mudou = true
+                  }
+                })
+                if (mudou) gravarHist(hh)
+                renderHist()
                 alert(add.length + ' sessão(ões) importada(s) do backup antigo.')
                 return
               }
@@ -9303,8 +9344,8 @@
               'Marque <b>VENCEDOR</b> numa disputa para ela aparecer aqui.</div>'
           } else {
             $('vencTabela').innerHTML =
-              '<div style="overflow-x:auto"><table style="min-width:900px"><thead><tr>' +
-              '<th>Data</th><th>Certame</th><th class="num">Valor</th><th class="num">Nosso lance</th>' +
+              '<div style="overflow-x:auto"><table style="min-width:1040px"><thead><tr>' +
+              '<th>Data</th><th>Licitação</th><th>Certame</th><th class="num">Valor</th><th class="num">Nosso lance</th>' +
               '<th class="num">Concorrente</th><th class="num">Folga piso</th>' +
               '<th>Situação</th><th>Natureza</th></tr></thead><tbody>' +
               cls
@@ -9676,8 +9717,8 @@
           }
 
           $('acompLista').innerHTML =
-            '<div style="overflow-x:auto"><table style="min-width:1080px"><thead><tr>' +
-            '<th style="width:96px">Data</th><th>Certame / órgão</th><th class="num">Valor</th>' +
+            '<div style="overflow-x:auto"><table style="min-width:1180px"><thead><tr>' +
+            '<th style="width:96px">Data</th><th style="width:130px">Licitação</th><th>Certame / órgão</th><th class="num">Valor</th>' +
             '<th class="num">Desc.</th><th style="width:210px">Etapa</th>' +
             '<th style="width:110px">Posição</th>' +
             '<th style="width:200px">Prazo / observação</th><th style="width:80px"></th>' +
@@ -12112,6 +12153,7 @@
         }
 
         load()
+        migrarHistGlobal()
         render()
         cronoInit()
         inicioInit()
