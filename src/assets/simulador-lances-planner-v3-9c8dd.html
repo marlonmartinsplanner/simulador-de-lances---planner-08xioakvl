@@ -3341,6 +3341,8 @@
             ARMAZEM_OK = false
             avisoArmazem()
           }
+          /* mantém o snapshot da licitação ativa em dia com o estado atual */
+          salvarLicitacaoAtual()
         }
 
         /* ---------- multi-licitação ---------- */
@@ -6502,7 +6504,7 @@
         }
 
         /* ===== auditoria: log de quem fez o quê e quando ===== */
-        var AUD = 'planner.lances.auditoria.v1'
+        /* (AUD já declarado junto às demais chaves de armazenamento, no bloco multi-licitação) */
         function lerAud() {
           try {
             var r = localStorage.getItem(AUD)
@@ -6516,11 +6518,27 @@
             localStorage.setItem(AUD, JSON.stringify(a))
           } catch (e) {}
         }
+        /* nome do usuário do log (persistido) — usado como "Quem" nos registros */
+        var AUD_QUEM = 'planner.lances.audQuem.v1'
+        function lerAudQuem() {
+          try {
+            return localStorage.getItem(AUD_QUEM) || ''
+          } catch (e) {
+            return ''
+          }
+        }
+        function gravarAudQuem(n) {
+          try {
+            if (n) localStorage.setItem(AUD_QUEM, n)
+            else localStorage.removeItem(AUD_QUEM)
+          } catch (e) {}
+        }
         function regAud(local, acao, detalhe) {
           var a = lerAud()
           a.unshift({
             id: Date.now() + '_' + Math.random().toString(36).slice(2, 7),
             quando: new Date().toISOString(),
+            quem: lerAudQuem() || '—',
             local: local || '—',
             acao: acao || '—',
             detalhe: detalhe || '',
@@ -6530,6 +6548,107 @@
           var el = $('audLista')
           if (el) renderAuditoria()
         }
+
+        /* monta a tabela da aba Auditoria (Quando / Quem / Local / O quê / Detalhe, decrescente) */
+        function renderAuditoria() {
+          var el = $('audLista')
+          if (!el) return
+          var log = lerAud()
+          if (!log.length) {
+            el.innerHTML =
+              '<div class="alerta a-info">Nenhum evento registrado ainda. As ações feitas no app (multi-licitação, resultado, NOSSO valor, posição…) aparecem aqui.</div>'
+            return
+          }
+          el.innerHTML =
+            '<div style="overflow-x:auto"><table style="min-width:820px"><thead><tr>' +
+            '<th style="width:150px">Quando</th><th style="width:130px">Quem</th>' +
+            '<th style="width:130px">Local</th><th style="width:220px">O quê</th><th>Detalhe</th>' +
+            '</tr></thead><tbody>' +
+            log
+              .map(function (ev) {
+                var d = ev.quando ? new Date(ev.quando) : null
+                return (
+                  '<tr><td style="white-space:nowrap">' +
+                  (d && !isNaN(d.getTime())
+                    ? d.toLocaleDateString('pt-BR') +
+                      ' ' +
+                      d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+                    : '—') +
+                  '</td>' +
+                  '<td>' +
+                  esc(ev.quem || '—') +
+                  '</td>' +
+                  '<td>' +
+                  esc(ev.local || '—') +
+                  '</td>' +
+                  '<td><b>' +
+                  esc(ev.acao || '—') +
+                  '</b></td>' +
+                  '<td>' +
+                  esc(ev.detalhe || '') +
+                  '</td></tr>'
+                )
+              })
+              .join('') +
+            '</tbody></table></div>'
+        }
+
+        /* inicialização da aba Auditoria: nome do usuário, exportar CSV e limpar log */
+        ;(function () {
+          var inp = $('audQuem')
+          if (inp) {
+            inp.value = lerAudQuem()
+            inp.addEventListener('change', function () {
+              var n = inp.value.trim()
+              gravarAudQuem(n)
+              if (n) regAud('Auditoria', 'Definiu o usuário do log', n)
+            })
+          }
+          var bx = $('btnAudExport')
+          if (bx)
+            bx.addEventListener('click', function () {
+              var log = lerAud()
+              if (!log.length) {
+                alert('O log de auditoria está vazio — nada para exportar.')
+                return
+              }
+              var lin = [['Quando', 'Quem', 'Local', 'O que', 'Detalhe'].join(';')]
+              log.forEach(function (ev) {
+                lin.push(
+                  [
+                    ev.quando || '',
+                    (ev.quem || '').replace(/[;\n\r]/g, ','),
+                    (ev.local || '').replace(/[;\n\r]/g, ','),
+                    (ev.acao || '').replace(/[;\n\r]/g, ','),
+                    (ev.detalhe || '').replace(/[;\n\r]/g, ','),
+                  ].join(';'),
+                )
+              })
+              var nome = 'auditoria-' + new Date().toISOString().slice(0, 10) + '.csv'
+              baixar(nome, '\ufeff' + lin.join('\n'), 'text/csv')
+              regAud('Auditoria', 'Exportou o log de auditoria em CSV', log.length + ' evento(s)')
+            })
+          var bl = $('btnAudLimpar')
+          if (bl)
+            bl.addEventListener('click', function () {
+              var log = lerAud()
+              if (!log.length) {
+                alert('O log de auditoria já está vazio.')
+                return
+              }
+              if (
+                !confirm(
+                  'Apagar TODOS os ' +
+                    log.length +
+                    ' evento(s) do log de auditoria?\n\nIsto não pode ser desfeito.',
+                )
+              )
+                return
+              gravarAud([])
+              renderAuditoria()
+              regAud('Auditoria', 'Limpou o log de auditoria', log.length + ' evento(s) apagado(s)')
+            })
+        })()
 
         function resumoRodadas(rs) {
           if (!rs || !rs.length) return null
@@ -8863,6 +8982,15 @@
           },
         ]
 
+        /* posição final da nossa empresa na disputa (coluna "Posição" do acompanhamento) */
+        var POSICOES = [
+          { id: '', nome: '—' },
+          { id: '2', nome: '2º Lugar' },
+          { id: '3', nome: '3º Lugar' },
+          { id: '4', nome: '4º Lugar' },
+          { id: '5', nome: '5º Lugar' },
+        ]
+
         var NATUREZAS = [
           {
             id: 'vencida_certame',
@@ -9609,6 +9737,23 @@
                   alertaP +
                   fluxoEtapas(r._etapa) +
                   '</td>' +
+                  '<td>' +
+                  '<select class="acomp-sel" data-posicao="' +
+                  r.id +
+                  '">' +
+                  POSICOES.map(function (p) {
+                    return (
+                      '<option value="' +
+                      p.id +
+                      '"' +
+                      ((r.posicao || '') === p.id ? ' selected' : '') +
+                      '>' +
+                      p.nome +
+                      '</option>'
+                    )
+                  }).join('') +
+                  '</select>' +
+                  '</td>' +
                   '<td><textarea class="acomp-obs" data-obs="' +
                   r.id +
                   '" placeholder="prazo, protocolo, observação…">' +
@@ -9669,6 +9814,35 @@
               })
             })
 
+          // gravação da posição (2º, 3º, 4º, 5º lugar)
+          $('acompLista')
+            .querySelectorAll('select[data-posicao]')
+            .forEach(function (sel) {
+              sel.addEventListener('change', function () {
+                var hh = lerHist()
+                var antes = null
+                hh.forEach(function (x) {
+                  if (String(x.id) !== sel.dataset.posicao) return
+                  antes = x.posicao || ''
+                  x.posicao = sel.value
+                })
+                gravarHist(hh)
+                var rot = function (v) {
+                  var p = POSICOES.filter(function (z) {
+                    return z.id === v
+                  })[0]
+                  return p ? p.nome : '—'
+                }
+                regAud(
+                  'Acompanhamento',
+                  'Definiu posição: ' + rot(sel.value),
+                  antes ? 'antes: ' + rot(antes) : '',
+                )
+                renderAcompanhamento()
+                renderHist()
+              })
+            })
+
           // observação / prazo
           $('acompLista')
             .querySelectorAll('textarea[data-obs]')
@@ -9722,6 +9896,12 @@
               etapa: r._etapaInfo.nome,
               prazo: r.prazoObs || '',
               atraso: r._atraso || 0,
+              posicao: (function () {
+                var p = POSICOES.filter(function (z) {
+                  return z.id === (r.posicao || '')
+                })[0]
+                return p ? p.nome : '—'
+              })(),
               resultado: nomeSituacao(resultadoNormal(r.resultado)),
               nosso: (r.resumo && r.resumo.menorNosso) || null,
               conc: (r.resumo && r.resumo.ultimoConcorrente) || null,
@@ -9745,6 +9925,7 @@
                 'Plataforma',
                 'Valor licitado',
                 'Etapa',
+                'Posição',
                 'Prazo/observacao',
                 'Dias de atraso',
                 'Resultado',
@@ -9760,6 +9941,7 @@
                     x.plataforma.replace(/;/g, ','),
                     csvNum(x.valor),
                     x.etapa.replace(/;/g, ','),
+                    (x.posicao || '').replace(/;/g, ','),
                     (x.prazo || '').replace(/[\n;]/g, ','),
                     x.atraso,
                     x.resultado,
@@ -9803,7 +9985,7 @@
                 )
               })
               lin.push('')
-              lin.push('Data;Certame;Orgao;Valor;Etapa;Prazo;Atraso(dias);Resultado')
+              lin.push('Data;Certame;Orgao;Valor;Etapa;Posição;Prazo;Atraso(dias);Resultado')
               L.forEach(function (x) {
                 lin.push(
                   [
@@ -9812,6 +9994,7 @@
                     x.orgao.replace(/;/g, ','),
                     csvNum(x.valor),
                     x.etapa,
+                    x.posicao || '—',
                     (x.prazo || '').replace(/[\n;]/g, ','),
                     x.atraso,
                     x.resultado,
