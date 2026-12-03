@@ -1424,16 +1424,17 @@
     </header>
 
     <div class="bar" id="bar">
-      <button data-p="inicio" class="on">Início</button>
-      <button data-p="edital">2 · Edital</button>
-      <button data-p="param">3 · Parâmetros</button>
-      <button data-p="disputa">4 · Disputa</button>
-      <button data-p="painel">5 · Painel</button>
-      <button data-p="hist">6 · Histórico</button>
-      <button data-p="acomp">7 · Acompanhamento</button>
-      <button data-p="venc">8 · Vencida</button>
-      <button data-p="ind">9 · Indicadores</button>
-      <button data-p="rel">10 · Relatórios</button>
+      <button data-p="checklist" class="on">1 · Checklist</button>
+      <button data-p="inicio">2 · Início</button>
+      <button data-p="edital">3 · Edital</button>
+      <button data-p="param">4 · Parâmetros</button>
+      <button data-p="disputa">5 · Disputa</button>
+      <button data-p="painel">6 · Painel</button>
+      <button data-p="hist">7 · Histórico</button>
+      <button data-p="acomp">8 · Acompanhamento</button>
+      <button data-p="venc">9 · Vencida</button>
+      <button data-p="ind">10 · Indicadores</button>
+      <button data-p="rel">11 · Relatórios</button>
       <button data-p="auditoria">Auditoria</button>
       <button data-p="legal">Base legal</button>
       <span class="sep" style="display: inline-block; width: 14px"></span>
@@ -1456,8 +1457,26 @@
     </div>
 
     <main>
-      <!-- ===================== 1. EDITAL ===================== -->
-      <section class="panel on" id="p-inicio">
+      <!-- ===================== 1. CHECKLIST (individual por licitação) ===================== -->
+      <section class="panel on" id="p-checklist">
+        <div class="card">
+          <h2><span class="n">1</span>Checklist antes de entrar na sessão</h2>
+          <p class="sub">
+            Marque o que já conferiu. O que ficar em branco é o que pode derrubar a proposta na hora
+            errada. As marcações ficam salvas por licitação, neste navegador.
+          </p>
+          <div id="chkAba"></div>
+          <div class="row" style="margin-top: 10px">
+            <span id="chkResumoAba" style="font-size: 11.5px; color: var(--txt2)"></span>
+            <button class="act ghost sm" id="btnChkLimpar" style="margin-left: auto">
+              Limpar marcações
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 2. INÍCIO ===================== -->
+      <section class="panel" id="p-inicio">
         <div class="ini-hero">
           <div class="pill">Construtora Planner Engenharia</div>
           <h2>Simulador de Lances — disputa de licitação</h2>
@@ -1551,22 +1570,7 @@
         </div>
 
         <div class="card">
-          <h2><span class="n">2</span>Checklist antes de entrar na sessão</h2>
-          <p class="sub">
-            Marque o que já conferiu. O que ficar em branco é o que pode derrubar a proposta na hora
-            errada. As marcações ficam salvas neste navegador.
-          </p>
-          <div id="chkInicio"></div>
-          <div class="row" style="margin-top: 10px">
-            <span id="chkResumo" style="font-size: 11.5px; color: var(--txt2)"></span>
-            <button class="act ghost sm" id="btnChkLimpar" style="margin-left: auto">
-              Limpar marcações
-            </button>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2><span class="n">3</span>Manual de uso, em ordem</h2>
+          <h2><span class="n">2</span>Manual de uso, em ordem</h2>
           <p class="sub">
             A ordem importa: cada aba alimenta a seguinte. Pular a etapa 1 é o erro mais comum.
           </p>
@@ -1581,7 +1585,7 @@
         </div>
 
         <div class="card">
-          <h2><span class="n">4</span>Situação da sua base</h2>
+          <h2><span class="n">3</span>Situação da sua base</h2>
           <p class="sub">
             Confere se o histórico está realmente sendo gravado. Se estes números não andarem depois
             de uma sessão, algo está errado — e é melhor descobrir aqui do que no fechamento do mês.
@@ -1638,9 +1642,6 @@
           </div>
           <div class="row" style="margin-top: 10px">
             <button class="act ghost sm" id="btnColar">Colar texto do edital</button>
-            <button class="act ghost sm" id="btnExemplo">
-              Carregar exemplo (Timóteo CE 014/2026)
-            </button>
             <button class="act ghost sm" id="btnLimparEdital">Limpar</button>
           </div>
           <div id="status" class="hint" style="margin-top: 9px"></div>
@@ -2748,7 +2749,9 @@
         <b style="color: var(--azul)">Construtora Planner Engenharia</b
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
-      <div style="opacity: 0.85">ferramenta de apoio — não substitui o edital nem a plataforma</div>
+      <div style="opacity: 0.85">
+        v0.0.14 · ferramenta de apoio — não substitui o edital nem a plataforma
+      </div>
     </footer>
 
     <script>
@@ -3347,8 +3350,8 @@
 
         /* ---------- multi-licitação ---------- */
         /* planner.lances.licitacoes.v1 = [{id, nome, criadaEm, snapshot}]
-           snapshot guarda APENAS o estado individual de cada licitação (as abas
-           Início, Edital, Parâmetros e Disputa — S, checklist e cronômetros).
+          snapshot guarda APENAS o estado individual de cada licitação (as abas
+          Checklist, Início, Edital, Parâmetros e Disputa — S, checklist e cronômetros).
            Histórico, indicadores, taxa de sucesso e auditoria são GLOBAIS:
            consolidam todas as licitações e não são salvos/restaurados no snapshot. */
         var LK = 'planner.lances.licitacoes.v1'
@@ -3512,7 +3515,7 @@
           if (!alvo) return
           salvarLicitacaoAtual()
           definirLicitacaoAtiva(id)
-          /* aplica APENAS o estado por licitação (abas 1–4) — histórico,
+          /* aplica APENAS o estado por licitação (abas individuais) — histórico,
              indicadores e auditoria permanecem globais, de todas as licitações */
           if (alvo.snapshot) aplicarSnapshotLicitacao(alvo.snapshot)
           else {
@@ -3573,6 +3576,7 @@
           gravarLics(lics)
           regAud('Início', 'Renomeou licitação para ' + nome, '')
           renderLicitacaoUI()
+          renderChecklistAba()
           renderInicio()
         }
         /* UI: alternador no topo e cartão na aba Início */
@@ -3795,6 +3799,9 @@
             if (alvo === 'painel') {
               renderPainel()
             }
+            if (alvo === 'checklist') {
+              renderChecklistAba()
+            }
             if (alvo === 'inicio') {
               renderInicio()
             }
@@ -3953,30 +3960,6 @@
           render()
           save()
         })
-        $('btnExemplo').addEventListener('click', function () {
-          S.inicial = 15993690.25
-          S.orcamento = 15993690.25
-          S.interv = 100
-          S.tipo = 'R$'
-          S.extra = 0
-          S.piso = 0
-          S.objeto = 'Obras/Serviços de Engenharia'
-          S.criterio = 'Menor preço'
-          S.modo = 'Aberto'
-          S.certame = 'Concorrência Eletrônica nº 014/2026'
-          S.orgao = 'Município de Timóteo'
-          S.sessao = '02/12/2026 às 13h00'
-          S.plataforma = 'AMM Licita'
-          S.rodadas = []
-          S.extr = null
-          $('cExtr').style.display = 'none'
-          status(
-            'Exemplo carregado: Timóteo CE 014/2026 — valor R$ 15.993.690,25, intervalo R$ 100,00, modo aberto.',
-          )
-          render()
-          save()
-        })
-
         function analisar(texto, nome) {
           var limpo = String(texto || '')
             .replace(/\s+/g, ' ')
@@ -11244,6 +11227,7 @@
           renderAuditoria()
           renderLicitacaoUI()
           renderInicio()
+          renderChecklistAba()
         }
 
         /* ---------- sessão ---------- */
@@ -11806,9 +11790,9 @@
         }
 
         /* =====================================================================
-     v3 — ABA INICIAL: checklist e manual
+     v3 — checklist (aba 1 · Checklist, individual por licitação) e manual
      ===================================================================== */
-        var CK = 'planner.lances.checklist.v1'
+        var CKC = 'planner.lances.checklist.v1'
 
         var CHECKLIST = [
           {
@@ -11931,7 +11915,7 @@
 
         function lerChecklist() {
           try {
-            var r = localStorage.getItem(CK)
+            var r = localStorage.getItem(CKC)
             return r ? JSON.parse(r) : {}
           } catch (e) {
             return {}
@@ -11939,12 +11923,12 @@
         }
         function gravarChecklist(d) {
           try {
-            localStorage.setItem(CK, JSON.stringify(d))
+            localStorage.setItem(CKC, JSON.stringify(d))
           } catch (e) {}
         }
 
-        function renderInicio() {
-          var el = $('chkInicio')
+        function renderChecklistAba() {
+          var el = $('chkAba')
           if (!el) return
           var ck = lerChecklist()
           var html = '',
@@ -11980,10 +11964,10 @@
               if (inp.checked) d[inp.dataset.ck] = true
               else delete d[inp.dataset.ck]
               gravarChecklist(d)
-              renderInicio()
+              renderChecklistAba()
             })
           })
-          var res = $('chkResumo')
+          var res = $('chkResumoAba')
           if (res) {
             res.innerHTML =
               feitos === total
@@ -12000,15 +11984,22 @@
                   (total - feitos) +
                   '.'
           }
+        }
 
+        function renderInicio() {
           // manual
           var m = $('manualUso')
           if (m && !m.dataset.pronto) {
             var passos = [
               [
+                'Checklist',
+                'Marque o que já conferiu antes da sessão',
+                'Aba 1 · Checklist — salva por licitação. Serve para não descobrir no dia que faltou certidão ou intervalo.',
+              ],
+              [
                 'Início',
-                'Marque o checklist e leia o resumo da disputa',
-                'Esta aba. Serve para não descobrir no dia que faltou certidão ou intervalo.',
+                'Leia o resumo da disputa e o manual de uso',
+                'Visão geral e rotina de sessão antes de começar.',
               ],
               [
                 'Edital',
@@ -12154,7 +12145,7 @@
             b4.addEventListener('click', function () {
               if (!confirm('Limpar todas as marcações do checklist?')) return
               gravarChecklist({})
-              renderInicio()
+              renderChecklistAba()
             })
         }
 
