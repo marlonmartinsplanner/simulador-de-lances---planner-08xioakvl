@@ -39,7 +39,7 @@ import {
   type Rodada,
 } from '@/lib/lances/dados'
 import Cronometros, { type Cronometro } from '@/components/lances/Cronometros'
-
+import Relatorios from '@/components/lances/Relatorios'
 const brl = (v: number | null | undefined) =>
   v == null || Number.isNaN(v)
     ? '—'
@@ -424,6 +424,7 @@ export default function SimuladorPage() {
           <TabsTrigger value="historico">2 · Histórico</TabsTrigger>
           <TabsTrigger value="acompanhamento">3 · Acompanhamento</TabsTrigger>
           <TabsTrigger value="indicadores">4 · Indicadores</TabsTrigger>
+          <TabsTrigger value="relatorios">5 · Relatórios</TabsTrigger>
         </TabsList>
 
         {/* ================= DISPUTA ================= */}
@@ -799,6 +800,10 @@ export default function SimuladorPage() {
               <div className="text-2xl font-bold">{pct(indicadores.eficiencia)}</div>
             </Card>
           </div>
+        </TabsContent>
+
+        <TabsContent value="relatorios" className="space-y-3">
+          <Relatorios licitacoes={lista} />
         </TabsContent>
       </Tabs>
     </div>
