@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T14:13:33.332Z",
+  "generatedAt": "2026-12-03T14:18:43.024Z",
   "collections": [
     {
       "name": "users",
@@ -29,19 +29,439 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_tokenKey__pb_users_auth_` ON `users` (`tokenKey`)",
         "CREATE UNIQUE INDEX `idx_email__pb_users_auth_` ON `users` (`email`) WHERE `email` != ''"
+      ]
+    },
+    {
+      "name": "licitacoes",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && user_id = @request.auth.id",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != '' && user_id = @request.auth.id",
+        "delete": "@request.auth.id != '' && user_id = @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "user_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "certame",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "orgao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "plataforma",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sessao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_sessao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "inicial",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "orcamento",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "intervalo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_intervalo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "R$",
+            "%"
+          ]
+        },
+        {
+          "name": "extra",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "piso",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "objeto",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Obras/Serviços de Engenharia",
+            "Compras",
+            "Serviços comuns"
+          ]
+        },
+        {
+          "name": "criterio",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Menor preço",
+            "Maior desconto",
+            "Melhor técnica"
+          ]
+        },
+        {
+          "name": "modo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Aberto",
+            "Aberto e fechado",
+            "Fechado e aberto"
+          ]
+        },
+        {
+          "name": "resultado",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "EM_ANDAMENTO",
+            "VENCEDOR",
+            "EM_RECURSO",
+            "CONTRARRAZOES",
+            "PERDIDA_RECURSO",
+            "PERDIDA_HABILITACAO"
+          ]
+        },
+        {
+          "name": "etapa",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "SESSAO",
+            "HABILITACAO",
+            "RECURSO",
+            "CONTRARRAZOES",
+            "HOMOLOGACAO",
+            "CONTRATO",
+            "PERDIDA"
+          ]
+        },
+        {
+          "name": "prazo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_obs",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rodadas_count",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "travadas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "menor_nosso",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "menor_concorrente",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "desc_final",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_fechado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivada_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_licitacoes_user` ON `licitacoes` (`user_id`)",
+        "CREATE INDEX `idx_licitacoes_arquivada` ON `licitacoes` (`arquivada_em`)"
+      ]
+    },
+    {
+      "name": "rodadas",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && licitacao_id.user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && licitacao_id.user_id = @request.auth.id",
+        "create": "@request.auth.id != '' && licitacao_id.user_id = @request.auth.id",
+        "update": "@request.auth.id != '' && licitacao_id.user_id = @request.auth.id",
+        "delete": "@request.auth.id != '' && licitacao_id.user_id = @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "licitacao_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "licitacoes"
+        },
+        {
+          "name": "numero",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "concorrente",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_obra",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nosso_lance",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reducao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "desc_concorrente",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nosso_desconto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "folga_piso",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "alerta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_rodadas_licitacao` ON `rodadas` (`licitacao_id`, `numero`)"
+      ]
+    },
+    {
+      "name": "parametros",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && user_id = @request.auth.id",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != '' && user_id = @request.auth.id",
+        "delete": "@request.auth.id != '' && user_id = @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "user_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "meta_contratos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "meta_taxa",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "realizado_mensal",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cronometros",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cronometro_som",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "checks",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_parametros_user` ON `parametros` (`user_id`)"
       ]
     }
   ]
