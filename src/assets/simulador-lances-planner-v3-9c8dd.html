@@ -1424,8 +1424,8 @@
     </header>
 
     <div class="bar" id="bar">
-      <button data-p="checklist" class="on">1 · Checklist</button>
-      <button data-p="inicio">2 · Início</button>
+      <button data-p="inicio" class="on">1 · Início</button>
+      <button data-p="checklist">2 · Checklist</button>
       <button data-p="edital">3 · Edital</button>
       <button data-p="param">4 · Parâmetros</button>
       <button data-p="disputa">5 · Disputa</button>
@@ -1458,7 +1458,7 @@
 
     <main>
       <!-- ===================== 1. CHECKLIST (individual por licitação) ===================== -->
-      <section class="panel on" id="p-checklist">
+      <section class="panel" id="p-checklist">
         <div class="card">
           <h2><span class="n">1</span>Checklist antes de entrar na sessão</h2>
           <p class="sub">
@@ -1473,10 +1473,44 @@
             </button>
           </div>
         </div>
+
+        <div class="card">
+          <h2><span class="n">2</span>Dados do edital — preenchimento automático</h2>
+          <p class="sub">
+            Ao carregar o edital na aba <b>Edital</b>, os campos abaixo são preenchidos
+            automaticamente com o que foi lido (objeto, cidade e valor estimado). Qualquer campo
+            pode ser corrigido à mão. O <b>piso econômico interno</b> é calculado sobre o valor
+            estimado com o percentual definido abaixo (padrão 85%).
+          </p>
+          <div class="grid g2">
+            <div style="grid-column: 1 / -1">
+              <label for="edObjeto">Objeto da obra/licitação</label>
+              <input id="edObjeto" autocomplete="off" placeholder="preenchido ao ler o edital" />
+            </div>
+            <div>
+              <label for="edCidade">Cidade/UF</label>
+              <input id="edCidade" autocomplete="off" placeholder="ex.: Timóteo/MG" />
+            </div>
+            <div>
+              <label for="edValor">Valor estimado (R$)</label>
+              <input id="edValor" class="money" inputmode="decimal" placeholder="0,00" />
+            </div>
+            <div>
+              <label for="edPisoPct">Piso econômico interno — % do valor estimado</label>
+              <input id="edPisoPct" type="number" min="1" max="100" step="0.5" value="85" />
+              <div class="hint">Piso = valor estimado × este %.</div>
+            </div>
+            <div>
+              <label for="edPiso">Piso econômico interno calculado (R$)</label>
+              <div id="edPiso" style="font-size: 20px; font-weight: 800; padding: 9px 0">—</div>
+              <div class="hint">Calculado automaticamente; ajuste o % ou o valor acima.</div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ===================== 2. INÍCIO ===================== -->
-      <section class="panel" id="p-inicio">
+      <section class="panel on" id="p-inicio">
         <div class="ini-hero">
           <div class="pill">Construtora Planner Engenharia</div>
           <h2>Simulador de Lances — disputa de licitação</h2>
@@ -1900,6 +1934,7 @@
         </div>
 
         <div id="avisoConfig" style="margin-bottom: 12px"></div>
+        <div id="disputaDezPct" style="display: none; margin-bottom: 12px"></div>
 
         <div class="crono-dupla" id="cronosWrap"></div>
         <div class="crono-gera">
@@ -2640,7 +2675,6 @@
               style="font-size: 12px; padding: 7px 9px; width: 220px"
             />
             <button class="act ghost sm" id="btnAudExport">Exportar CSV</button>
-            <button class="act ghost sm" id="btnAudLimpar">Limpar log</button>
           </div>
           <div id="audLista" style="margin-top: 12px; overflow-x: auto"></div>
         </div>
@@ -2750,7 +2784,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.14 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.16 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -3999,6 +4033,7 @@
           )
           save()
           aplicarAutomatico(r) /* por ultimo: e ele quem escreve a mensagem final */
+          if (window.preencherDadosEditalAuto) window.preencherDadosEditalAuto(r, texto)
           $('cExtr').scrollIntoView({ behavior: 'smooth', block: 'start' })
         }
 
@@ -4422,6 +4457,7 @@
           if ($('inValorObra')) $('inValorObra').value = ''
           render()
           save()
+          if (window.__renderDezPct) window.__renderDezPct()
           $('inLance').focus()
         }
 
@@ -4461,6 +4497,80 @@
             )
             renderDisputa()
           })
+
+          /* =====================================================================
+     v0.0.16 — MODO DE DISPUTA: 10% do último lance registrado
+     Aparece quando o modo tem fase fechada ("Aberto e fechado" /
+     "Fechado e aberto"). Sem lance registrado, avisa.
+     ===================================================================== */
+        ;(function () {
+          var ultimoEstado = ''
+          function valorUltimoLance() {
+            if (!S.rodadas || !S.rodadas.length) return null
+            var u = S.rodadas[S.rodadas.length - 1]
+            if (!u) return null
+            if (u.concorrente > 0) return u.concorrente
+            return u.sugerido > 0 ? u.sugerido : null
+          }
+          function renderDezPct(registrar) {
+            var el = $('disputaDezPct')
+            if (!el) return
+            var modo = S.modo || ''
+            if (!/fechado/i.test(modo)) {
+              el.style.display = 'none'
+              el.innerHTML = ''
+              ultimoEstado = ''
+              return
+            }
+            var v = valorUltimoLance()
+            el.style.display = 'block'
+            if (v == null) {
+              el.innerHTML =
+                '<div class="alerta a-info"><b>MODO DE DISPUTA: ' +
+                esc(modo) +
+                '</b> · 10% do último lance registrado: <b>sem lances registrados</b>.</div>'
+            } else {
+              el.innerHTML =
+                '<div class="alerta a-info"><b>MODO DE DISPUTA: ' +
+                esc(modo) +
+                '</b> · 10% do último lance registrado: <b style="font-size: 16px">' +
+                money(v * 0.1) +
+                '</b> <span style="font-size: 11px; color: var(--txt2)">(10% de ' +
+                money(v) +
+                ')</span></div>'
+            }
+            var estado = modo + '|' + (v == null ? 'sem-lances' : v)
+            if (registrar && estado !== ultimoEstado) {
+              ultimoEstado = estado
+              regAud(
+                'Disputa',
+                'Exibiu 10% do último lance (modo de disputa)',
+                v == null
+                  ? 'sem lances registrados'
+                  : money(v * 0.1) + ' (10% de ' + money(v) + ')',
+              )
+            }
+          }
+          window.__renderDezPct = function () {
+            renderDezPct(true)
+          }
+          renderDezPct(true)
+          var pm = $('pModo')
+          if (pm)
+            pm.addEventListener('change', function () {
+              setTimeout(function () {
+                renderDezPct(true)
+              }, 0)
+            })
+          var selL = $('selLicitacao')
+          if (selL)
+            selL.addEventListener('change', function () {
+              ultimoEstado = ''
+              setTimeout(function () {
+                renderDezPct(false)
+              }, 0)
+            })
+        })()
         $('inLance').addEventListener('keydown', function (e) {
           if (e.key === 'Enter') {
             e.preventDefault()
@@ -6627,26 +6737,6 @@
               var nome = 'auditoria-' + new Date().toISOString().slice(0, 10) + '.csv'
               baixar(nome, '\ufeff' + lin.join('\n'), 'text/csv')
               regAud('Auditoria', 'Exportou o log de auditoria em CSV', log.length + ' evento(s)')
-            })
-          var bl = $('btnAudLimpar')
-          if (bl)
-            bl.addEventListener('click', function () {
-              var log = lerAud()
-              if (!log.length) {
-                alert('O log de auditoria já está vazio.')
-                return
-              }
-              if (
-                !confirm(
-                  'Apagar TODOS os ' +
-                    log.length +
-                    ' evento(s) do log de auditoria?\n\nIsto não pode ser desfeito.',
-                )
-              )
-                return
-              gravarAud([])
-              renderAuditoria()
-              regAud('Auditoria', 'Limpou o log de auditoria', log.length + ' evento(s) apagado(s)')
             })
         })()
 
@@ -11440,6 +11530,21 @@
           cronoTom(ultimo ? 1400 : 920, 0.07, 0.2, 'square')
         }
 
+        /* aviso final chamativo: sequência de bipes agudos e altos por ~3s.
+     Não substitui os bipes intermediários — é o aviso de TEMPO ESGOTADO. */
+        function cronoBipeFim() {
+          var n = 0
+          function rodada() {
+            cronoTom(1318, 0.16, 0.55, 'square')
+            setTimeout(function () {
+              cronoTom(1568, 0.16, 0.55, 'square')
+            }, 190)
+            n++
+            if (n < 6) setTimeout(rodada, 540)
+          }
+          rodada()
+        }
+
         function cronoExiste(id) {
           var ok = false
           CRONOS.forEach(function (c) {
@@ -11578,7 +11683,7 @@
             r.rodando = false
             clearInterval(r.timer)
             r.timer = null
-            cronoBipe()
+            cronoBipeFim()
           } else {
             // atravessou o limite do aviso
             if (!r.avisou && r.resta <= aviso) {
@@ -11809,6 +11914,21 @@
                 'Obra, serviço de engenharia ou compra: muda a regra de inexequibilidade.',
               ],
               [
+                'objetoObra',
+                'Foi verificado o Objeto da Obra',
+                'Confira no edital (Termo de Referência) o que exatamente será executado.',
+              ],
+              [
+                'distCidade',
+                'Foi verificado a distancia da Cidade em relação a Sede da Planner',
+                'A distância até a sede impacta mobilização, frete e logística da obra.',
+              ],
+              [
+                'valorPiso',
+                'Foi verificado o Valor da obra e a definido o Piso econômico interno',
+                'Base dos alertas de inexequibilidade e do piso calculado no checklist.',
+              ],
+              [
                 'intervalo',
                 'Intervalo mínimo entre lances',
                 'Valor em R$ ou percentual. Sem ele o aplicativo não calcula lance.',
@@ -11986,6 +12106,100 @@
           }
         }
 
+        /* =====================================================================
+     v0.0.16 — dados do edital no Checklist (auto-preenchidos, editáveis)
+     ===================================================================== */
+        function preencherDadosEditalAuto(r, texto) {
+          if (!r) return
+          if (!S.editalDados || typeof S.editalDados !== 'object')
+            S.editalDados = { objeto: '', cidade: '', valor: null, pisoPct: 85 }
+          var d = S.editalDados
+          var mudou = []
+          if (r.objeto && r.objeto.valor) {
+            d.objeto = String(r.objeto.valor).trim()
+            mudou.push('objeto')
+          }
+          if (r.valor && r.valor.valor > 0) {
+            d.valor = r.valor.valor
+            mudou.push('valor ' + money(r.valor.valor))
+          }
+          var m = String(texto || '').match(
+            /(?:Munic[íi]pio|Prefeitura)[^\n]{0,60}?\s(?:de|d[aeo])\s+([A-ZÁ-Ú][A-Za-zÁ-ÿ'’\- ]{2,40})/,
+          )
+          if (m) {
+            d.cidade = m[1].trim()
+            mudou.push('cidade ' + d.cidade)
+          }
+          if (!mudou.length) return
+          if (d.pisoPct == null || isNaN(parseFloat(d.pisoPct))) d.pisoPct = 85
+          save()
+          regAud('Checklist', 'Preencheu dados do edital automaticamente', mudou.join(' · '))
+          if (window.__editalDadosPintar) window.__editalDadosPintar()
+        }
+        window.preencherDadosEditalAuto = preencherDadosEditalAuto
+        ;(function () {
+          function lerDados() {
+            if (!S.editalDados || typeof S.editalDados !== 'object')
+              S.editalDados = { objeto: '', cidade: '', valor: null, pisoPct: 85 }
+            var d = S.editalDados
+            var p = parseFloat(d.pisoPct)
+            if (isNaN(p)) d.pisoPct = 85
+            return d
+          }
+          function recalcSalvar() {
+            var d = lerDados()
+            var el = $('edValor'),
+              pc = $('edPisoPct')
+            if (!el || !pc) return
+            var x = parseInput((el.value || '').trim())
+            d.valor = x && x > 0 ? x : null
+            var p = parseFloat(String(pc.value).replace(',', '.'))
+            d.pisoPct = isNaN(p) ? 85 : Math.max(1, Math.min(100, p))
+            var pi = $('edPiso')
+            if (pi) pi.textContent = d.valor > 0 ? money((d.valor * d.pisoPct) / 100) : '—'
+            save()
+          }
+          function pintar() {
+            var d = lerDados()
+            var o = $('edObjeto'),
+              c = $('edCidade'),
+              v = $('edValor'),
+              p = $('edPisoPct'),
+              pi = $('edPiso')
+            if (!o) return
+            o.value = d.objeto || ''
+            c.value = d.cidade || ''
+            v.value = d.valor > 0 ? fmt(d.valor) : ''
+            p.value = d.pisoPct
+            pi.textContent = d.valor > 0 ? money((d.valor * d.pisoPct) / 100) : '—'
+          }
+          window.__editalDadosPintar = pintar
+          ;['edObjeto', 'edCidade'].forEach(function (id) {
+            var el = $(id)
+            if (!el) return
+            el.addEventListener('change', function () {
+              var d = lerDados()
+              d[id === 'edObjeto' ? 'objeto' : 'cidade'] = el.value.trim()
+              save()
+            })
+          })
+          ;['edValor', 'edPisoPct'].forEach(function (id) {
+            var el = $(id)
+            if (!el) return
+            el.addEventListener('change', recalcSalvar)
+            el.addEventListener('blur', recalcSalvar)
+          })
+          var sel = $('selLicitacao')
+          if (sel)
+            sel.addEventListener('change', function () {
+              setTimeout(pintar, 0)
+            })
+          pintar()
+          try {
+            if (typeof irPara === 'function') irPara('inicio')
+          } catch (e) {}
+        })()
+
         function renderInicio() {
           // manual
           var m = $('manualUso')
@@ -11994,7 +12208,7 @@
               [
                 'Checklist',
                 'Marque o que já conferiu antes da sessão',
-                'Aba 1 · Checklist — salva por licitação. Serve para não descobrir no dia que faltou certidão ou intervalo.',
+                'Aba 2 · Checklist — salva por licitação. Serve para não descobrir no dia que faltou certidão ou intervalo.',
               ],
               [
                 'Início',
