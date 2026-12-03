@@ -464,13 +464,13 @@ export interface MetaEdital {
 export function certame(t: string): MetaEdital {
   const out: MetaEdital = {}
   const m =
-    /(concorr[êe]ncia|preg[ãa]o|tomada\s+de\s+pre[çc]os|dispensa|inexigibilidade)[^\n]{0,50}?n[ºo°.]*\s*([\d]{1,4}\s*[/\-]\s*\d{2,4})/i.exec(
+    /(concorr[êe]ncia|preg[ãa]o|tomada\s+de\s+pre[çc]os|dispensa|inexigibilidade)[^\n]{0,50}?n[ºo°.]*\s*([\d]{1,4}\s*[/-]\s*\d{2,4})/i.exec(
       t,
     )
   if (m)
     out.certame =
       m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() + ' nº ' + m[2].replace(/\s/g, '')
-  const mp = /processo[^\n]{0,40}?n[ºo°.]*\s*([\d]{1,6}\s*[/\-]\s*\d{2,4})/i.exec(t)
+  const mp = /processo[^\n]{0,40}?n[ºo°.]*\s*([\d]{1,6}\s*[/-]\s*\d{2,4})/i.exec(t)
   if (mp) out.processo = mp[1].replace(/\s/g, '')
   const mo =
     /(munic[íi]pio\s+de\s+[A-ZÀ-Ú][A-Za-zÀ-ÿ' ]{2,40}|prefeitura\s+municipal\s+de\s+[A-ZÀ-Ú][A-Za-zÀ-ÿ' ]{2,40}|c[âa]mara\s+municipal\s+de\s+[A-ZÀ-Ú][A-Za-zÀ-ÿ' ]{2,40})/i.exec(
