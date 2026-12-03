@@ -3347,8 +3347,10 @@
 
         /* ---------- multi-licitação ---------- */
         /* planner.lances.licitacoes.v1 = [{id, nome, criadaEm, snapshot}]
-           snapshot guarda o estado inteiro da licitação (S, histórico, indicadores,
-           taxa de sucesso e check-list) para poder alternar entre elas sem perder nada. */
+           snapshot guarda APENAS o estado individual de cada licitação (as abas
+           Início, Edital, Parâmetros e Disputa — S, checklist e cronômetros).
+           Histórico, indicadores, taxa de sucesso e auditoria são GLOBAIS:
+           consolidam todas as licitações e não são salvos/restaurados no snapshot. */
         var LK = 'planner.lances.licitacoes.v1'
         function lerLics() {
           try {
@@ -3375,15 +3377,20 @@
             localStorage.setItem(LK + '.ativa', id)
           } catch (e) {}
         }
-        var IND = 'planner.lances.ind.v1'
+        /* nome da licitação ativa (para o histórico global e a auditoria) */
+        function nomeLicitacaoAtiva() {
+          var lics = lerLics()
+          var id = idLicitacaoAtiva()
+          var alvo = null
+          lics.forEach(function (l) {
+            if (l.id === id) alvo = l
+          })
+          return alvo ? alvo.nome : ''
+        }
         var CHK = 'planner.lances.checklist.v1'
         var CK = 'planner.lances.cronos.v1'
         var AUD = 'planner.lances.auditoria.v1'
         function snapshotLicitacao() {
-          var ind = null
-          try {
-            ind = localStorage.getItem(IND)
-          } catch (e) {}
           var chk = null
           try {
             chk = localStorage.getItem(CHK)
@@ -3392,7 +3399,7 @@
           try {
             cron = localStorage.getItem(CK)
           } catch (e) {}
-          return { S: JSON.parse(JSON.stringify(S)), ind: ind, chk: chk, cronos: cron }
+          return { S: JSON.parse(JSON.stringify(S)), chk: chk, cronos: cron }
         }
         function aplicarSnapshotLicitacao(snap) {
           if (!snap) return
@@ -3406,10 +3413,6 @@
             save()
           }
           try {
-            if (snap.ind == null) localStorage.removeItem(IND)
-            else localStorage.setItem(IND, snap.ind)
-          } catch (e) {}
-          try {
             if (snap.chk == null) localStorage.removeItem(CHK)
             else localStorage.setItem(CHK, snap.chk)
           } catch (e) {}
@@ -3417,6 +3420,8 @@
             if (snap.cronos == null) localStorage.removeItem(CK)
             else localStorage.setItem(CK, snap.cronos)
           } catch (e) {}
+          /* histórico (HK), indicadores (IK) e taxa de sucesso NÃO são tocados aqui:
+             são globais, valem para todas as licitações */
         }
         /* salva o estado atual no registro da licitação ativa */
         function salvarLicitacaoAtual() {
@@ -3444,12 +3449,13 @@
             id: 'lic_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
             nome: nome,
             criadaEm: new Date().toISOString(),
-            snapshot: { S: null, ind: null, chk: null, cronos: null },
+            snapshot: null,
           }
           atual.push(nova)
           gravarLics(atual)
           definirLicitacaoAtiva(nova.id)
-          /* zera tudo: S novo, histórico e indicadores vazios */
+          /* zera apenas o estado POR LICITAÇÃO (S novo, checklist e cronômetros
+             vazios) — histórico e indicadores globais permanecem */
           Object.keys(S).forEach(function (k) {
             delete S[k]
           })
@@ -3457,22 +3463,20 @@
             S[k] = novoS()[k]
           })
           try {
-            localStorage.removeItem('planner.lances.historico.v1')
-          } catch (e) {}
-          try {
-            localStorage.removeItem(IND)
-          } catch (e) {}
-          try {
             localStorage.removeItem(CHK)
           } catch (e) {}
           try {
             localStorage.removeItem(CK)
           } catch (e) {}
-          regAud('Início', 'Criou licitação ' + nome, 'conjunto de dados novo e vazio')
+          /* histórico, indicadores, taxa de sucesso e auditoria são GLOBAIS:
+             nunca são apagados nem filtrados ao criar/trocar licitação */
+          regAud('Início', 'Criou licitação ' + nome, 'abas por licitação zeradas')
           render()
           irPara('inicio')
           status(
-            'Nova licitação criada: <b>' + esc(nome) + '</b>. Abas zeradas para o novo certame.',
+            'Nova licitação criada: <b>' +
+              esc(nome) +
+              '</b>. Abas por licitação zeradas — Histórico, Painel e Indicadores continuam consolidando todas as licitações.',
             'ok',
           )
         }
@@ -3508,6 +3512,8 @@
           if (!alvo) return
           salvarLicitacaoAtual()
           definirLicitacaoAtiva(id)
+          /* aplica APENAS o estado por licitação (abas 1–4) — histórico,
+             indicadores e auditoria permanecem globais, de todas as licitações */
           if (alvo.snapshot) aplicarSnapshotLicitacao(alvo.snapshot)
           else {
             Object.keys(S).forEach(function (k) {
@@ -3522,7 +3528,7 @@
             try {
               localStorage.removeItem(CK)
             } catch (e) {}
-            /* histórico e indicadores permanecem: são globais */
+            /* histórico, indicadores e auditoria permanecem: são globais */
           }
           regAud('Início', 'Alternou para a licitação ' + alvo.nome, '')
           render()
@@ -3677,6 +3683,18 @@
             ])
             definirLicitacaoAtiva(id)
           }
+          /* licitações salvas por versões antigas podem carregar um snapshot com o
+             campo "ind" (indicadores por licitação) — limpa, pois agora os
+             indicadores são globais e o snapshot só guarda S, checklist e cronos */
+          var mudou = false
+          lics = lerLics()
+          lics.forEach(function (l) {
+            if (l.snapshot && l.snapshot.ind !== undefined) {
+              delete l.snapshot.ind
+              mudou = true
+            }
+          })
+          if (mudou) gravarLics(lics)
         })()
         $('selLicitacao').addEventListener('change', function () {
           trocarLicitacao(this.value)
@@ -4663,38 +4681,6 @@
         /* ---------- abas novas ---------- */
         if ($('acompFiltro')) $('acompFiltro').addEventListener('change', renderAcompanhamento)
         if ($('acompBusca')) $('acompBusca').addEventListener('input', renderAcompanhamento)
-        if ($('btnAcompCsv'))
-          $('btnAcompCsv').addEventListener('click', function () {
-            var cls = classificarSessoes()
-            if (!cls.length) {
-              alert('Sem sessões no histórico.')
-              return
-            }
-            var lin = [
-              'data;certame;orgao;plataforma;valor;nosso_lance;concorrente;desconto;situacao;prazo_obs',
-            ]
-            cls.forEach(function (r) {
-              lin.push(
-                [
-                  new Date(r.quando).toLocaleDateString('pt-BR'),
-                  (r.certame || '').replace(/;/g, ','),
-                  (r.orgao || '').replace(/;/g, ','),
-                  (r.plataforma || '').replace(/;/g, ','),
-                  csvNum(r.inicial || 0),
-                  csvNum((r.resumo && r.resumo.menorNosso) || 0),
-                  csvNum((r.resumo && r.resumo.ultimoConcorrente) || 0),
-                  csvNum(((r.resumo && r.resumo.descFinalNosso) || 0) * 100),
-                  nomeSituacao(r._sit),
-                  (r.prazoObs || '').replace(/;/g, ','),
-                ].join(';'),
-              )
-            })
-            baixar(
-              'acompanhamento-' + new Date().toISOString().slice(0, 10) + '.csv',
-              '\ufeff' + lin.join('\n'),
-              'text/csv',
-            )
-          })
 
         /* Copia robusta: tenta a API moderna (assincrona) e cai no metodo antigo.
      O bug anterior era declarar sucesso antes de saber o resultado da API. */
@@ -6563,6 +6549,8 @@
             id: Date.now() + '_' + Math.random().toString(36).slice(2, 7),
             quando: new Date().toISOString(),
             quem: lerAudQuem() || '—',
+            /* o log é global: cada evento guarda de qual licitação veio */
+            licitacao: nomeLicitacaoAtiva() || '—',
             local: local || '—',
             acao: acao || '—',
             detalhe: detalhe || '',
@@ -6573,19 +6561,20 @@
           if (el) renderAuditoria()
         }
 
-        /* monta a tabela da aba Auditoria (Quando / Quem / Local / O quê / Detalhe, decrescente) */
+        /* monta a tabela da aba Auditoria (Quando / Quem / Licitação / Local / O quê / Detalhe, decrescente) */
         function renderAuditoria() {
           var el = $('audLista')
           if (!el) return
           var log = lerAud()
           if (!log.length) {
             el.innerHTML =
-              '<div class="alerta a-info">Nenhum evento registrado ainda. As ações feitas no app (multi-licitação, resultado, NOSSO valor, posição…) aparecem aqui.</div>'
+              '<div class="alerta a-info">Nenhum evento registrado ainda. As ações feitas no app (multi-licitação, resultado, NOSSO valor, posição…) aparecem aqui, com a licitação de origem.</div>'
             return
           }
           el.innerHTML =
-            '<div style="overflow-x:auto"><table style="min-width:820px"><thead><tr>' +
+            '<div style="overflow-x:auto"><table style="min-width:940px"><thead><tr>' +
             '<th style="width:150px">Quando</th><th style="width:130px">Quem</th>' +
+            '<th style="width:150px">Licitação</th>' +
             '<th style="width:130px">Local</th><th style="width:220px">O quê</th><th>Detalhe</th>' +
             '</tr></thead><tbody>' +
             log
@@ -6601,6 +6590,9 @@
                   '</td>' +
                   '<td>' +
                   esc(ev.quem || '—') +
+                  '</td>' +
+                  '<td>' +
+                  esc(ev.licitacao || '—') +
                   '</td>' +
                   '<td>' +
                   esc(ev.local || '—') +
@@ -6636,12 +6628,13 @@
                 alert('O log de auditoria está vazio — nada para exportar.')
                 return
               }
-              var lin = [['Quando', 'Quem', 'Local', 'O que', 'Detalhe'].join(';')]
+              var lin = [['Quando', 'Quem', 'Licitação', 'Local', 'O que', 'Detalhe'].join(';')]
               log.forEach(function (ev) {
                 lin.push(
                   [
                     ev.quando || '',
                     (ev.quem || '').replace(/[;\n\r]/g, ','),
+                    (ev.licitacao || '').replace(/[;\n\r]/g, ','),
                     (ev.local || '').replace(/[;\n\r]/g, ','),
                     (ev.acao || '').replace(/[;\n\r]/g, ','),
                     (ev.detalhe || '').replace(/[;\n\r]/g, ','),
@@ -6823,6 +6816,9 @@
                   '<span style="font-size:10px;color:var(--txt2)">' +
                   dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) +
                   '</span></td>' +
+                  '<td>' +
+                  esc(r.licitacao || '—') +
+                  '</td>' +
                   '<td><b>' +
                   esc(r.certame) +
                   '</b>' +
@@ -7362,6 +7358,7 @@
             var d = r.resumo || {}
             return [
               new Date(r.quando).toLocaleString('pt-BR'),
+              '"' + (r.licitacao || '').replace(/"/g, '') + '"',
               '"' + esc(r.certame).replace(/"/g, '') + '"',
               '"' + esc(r.orgao).replace(/"/g, '') + '"',
               r.plataforma || '',
@@ -9365,6 +9362,9 @@
                     '<tr><td style="white-space:nowrap">' +
                     new Date(r.quando).toLocaleDateString('pt-BR') +
                     '</td>' +
+                    '<td>' +
+                    esc(r.licitacao || '—') +
+                    '</td>' +
                     '<td><b>' +
                     esc(r.certame) +
                     '</b></td>' +
@@ -9736,6 +9736,9 @@
                   '<tr><td style="white-space:nowrap">' +
                   new Date(r.quando).toLocaleDateString('pt-BR') +
                   '</td>' +
+                  '<td>' +
+                  esc(r.licitacao || '—') +
+                  '</td>' +
                   '<td><b>' +
                   esc(r.certame) +
                   '</b>' +
@@ -9933,6 +9936,7 @@
               certame: r.certame || '',
               orgao: r.orgao || '',
               plataforma: r.plataforma || '',
+              licitacao: r.licitacao || '',
               valor: r.inicial || 0,
               etapa: r._etapaInfo.nome,
               prazo: r.prazoObs || '',
@@ -9964,6 +9968,7 @@
                 'Certame',
                 'Orgao',
                 'Plataforma',
+                'Licitacao',
                 'Valor licitado',
                 'Etapa',
                 'Posição',
@@ -9980,6 +9985,7 @@
                     x.certame.replace(/;/g, ','),
                     x.orgao.replace(/;/g, ','),
                     x.plataforma.replace(/;/g, ','),
+                    x.licitacao.replace(/;/g, ','),
                     csvNum(x.valor),
                     x.etapa.replace(/;/g, ','),
                     (x.posicao || '').replace(/;/g, ','),
