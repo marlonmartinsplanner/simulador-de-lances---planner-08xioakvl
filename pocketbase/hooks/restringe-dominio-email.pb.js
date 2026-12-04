@@ -14,10 +14,11 @@
  * os callbacks em pool separado e top-level functions/vars dão ReferenceError.
  */
 
-// Cadastro: só o domínio Planner. A conta nasce NÃO verificada: o PocketBase
-// envia o e-mail de confirmação no fim do create (onRecordCreateRequest) e o
-// login só passa para contas verified=true (onlyVerified na coleção, migration
-// 0005). NÃO setar setVerified(true) aqui — anularia a confirmação por e-mail.
+// Cadastro: só o domínio Planner. A conta nasce NÃO verificada: o frontend
+// (TelaLogin) dispara requestVerification logo após o create — o PocketBase
+// NÃO envia o e-mail de confirmação no create (só no request-verification) —
+// e o login só passa para contas verified=true (onlyVerified na coleção,
+// migration 0005). NÃO setar setVerified(true) aqui — anularia a confirmação.
 onRecordCreateRequest((e) => {
   var email = ''
   try {
