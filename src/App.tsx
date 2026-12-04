@@ -1,6 +1,7 @@
 /* Main App Component - Handles routing (using react-router-dom), query client and other providers - use this file to add all routes */
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { ClientResponseError } from 'pocketbase'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -34,7 +35,20 @@ const App = () => {
             nome: String(r.get('name') || r.email.split('@')[0]),
             email: r.email,
           })
-        } catch {
+        } catch (err) {
+          // O servidor RESPONDEU com um status HTTP (401 = token expirado,
+          // 400/403 = sessão recusada): NÃO é falha de rede — é apenas "sem
+          // sessão válida". Limpa o token e segue para o login em silêncio,
+          // sem nenhum aviso de conexão (a tela de login só mostra esse
+          // aviso quando a requisição NÃO recebe resposta HTTP — ver
+          // ehFalhaRede() em lib/pocketbase/errors).
+          if (err instanceof ClientResponseError && err.status > 0) {
+            pb.authStore.clear()
+            setRestaurando(false)
+            return
+          }
+          // Sem resposta HTTP (status 0 / fetch rejeitado / timeout): também
+          // não mostramos toast aqui — o usuário tenta de novo ao entrar.
           pb.authStore.clear()
         }
       }
