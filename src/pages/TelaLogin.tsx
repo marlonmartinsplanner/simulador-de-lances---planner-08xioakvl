@@ -482,8 +482,8 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
   )
 }
 
-/** Painel visual da esquerda (banner + logo + texto institucional), compartilhado pelas duas telas. */
-function PainelVisual() {
+/** Painel visual da esquerda (banner + logo + texto institucional), compartilhado pelas telas de login e de confirmação. */
+export function PainelVisual() {
   return (
     <div
       className="relative flex w-full flex-col justify-between overflow-hidden bg-[#0d3563] lg:h-dvh lg:w-[46%] lg:shrink-0"
