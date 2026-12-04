@@ -1,24 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import { ClientResponseError } from 'pocketbase'
 import { z } from 'zod'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useForm } from 'react-hook-form'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 
 import pb from '@/lib/pocketbase/client'
 import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 const DOMINIO = 'construtoraplanner.com.br'
@@ -41,7 +31,7 @@ const schemaEntrar = z.object({
   senha: z.string().min(1, 'Informe a senha'),
 })
 
-const schemaCadastro = z.object({
+const schemaCadastro = schemaEntrar.extend({
   nome: z.string().min(1, 'Informe o nome completo'),
   email: z
     .string()
@@ -53,76 +43,99 @@ const schemaCadastro = z.object({
   senha: z.string().min(8, 'A senha deve ter no mínimo 8 caracteres'),
 })
 
-type FormEntrar = z.infer<typeof schemaEntrar>
-type FormCadastro = z.infer<typeof schemaCadastro>
+type Campos = { nome: string; email: string; senha: string }
+type Erros = Partial<Record<keyof Campos, string>>
 
-/** Tela de login/cadastro exibida antes do simulador. Estilo institucional Planner. */
+const CAMPOS_VAZIOS: Campos = { nome: '', email: '', senha: '' }
+
+/**
+ * Tela de login/cadastro exibida antes do simulador. Estilo institucional Planner.
+ *
+ * Os campos são CONTROLADOS (value/onChange no state do React), sem biblioteca de
+ * formulário entre o teclado e o valor: cada tecla digitada passa direto para o
+ * campo — não há nada que possa prender foco, bloquear digitação ou resetar o
+ * valor enquanto o usuário escreve. A validação (zod) roda só no envio.
+ */
 export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) => void }) {
   const [modo, setModo] = useState<'entrar' | 'cadastrar'>('entrar')
   const [verSenha, setVerSenha] = useState(false)
+  const [enviando, setEnviando] = useState(false)
+  const [campos, setCampos] = useState<Campos>(CAMPOS_VAZIOS)
+  const [erros, setErros] = useState<Erros>({})
 
-  const entrar = useForm<FormEntrar>({
-    resolver: zodResolver(schemaEntrar),
-    mode: 'onTouched',
-    defaultValues: { email: '', senha: '' },
-  })
+  const idNome = useId()
+  const idEmail = useId()
+  const idSenha = useId()
 
-  const cadastrar = useForm<FormCadastro>({
-    resolver: zodResolver(schemaCadastro),
-    mode: 'onTouched',
-    defaultValues: { nome: '', email: '', senha: '' },
-  })
+  function trocarModo(m: 'entrar' | 'cadastrar') {
+    setModo(m)
+    setErros({})
+    setVerSenha(false)
+  }
 
-  useEffect(() => {
-    if (modo === 'entrar') cadastrar.reset()
-    else entrar.reset()
-  }, [modo]) // eslint-disable-line react-hooks/exhaustive-deps
+  function definir(campo: keyof Campos, valor: string) {
+    setCampos((c) => ({ ...c, [campo]: valor }))
+    // Apaga o erro do campo assim que o usuário começa a corrigi-lo.
+    setErros((e) => (e[campo] ? { ...e, [campo]: undefined } : e))
+  }
 
-  async function aoEntrar(v: FormEntrar) {
+  async function aoEnviar(ev: React.FormEvent) {
+    ev.preventDefault()
+    if (enviando) return
+
+    const ehCadastro = modo === 'cadastrar'
+    const base = { email: campos.email.trim(), senha: campos.senha }
+    const parsed = ehCadastro
+      ? schemaCadastro.safeParse({ ...base, nome: campos.nome.trim() })
+      : schemaEntrar.safeParse(base)
+
+    if (!parsed.success) {
+      const novos: Erros = {}
+      for (const item of parsed.error.issues) {
+        const campo = item.path[0] as keyof Campos | undefined
+        if (campo && !novos[campo]) novos[campo] = item.message
+      }
+      setErros(novos)
+      return
+    }
+    const dados = parsed.data as z.infer<typeof schemaCadastro>
+
+    setEnviando(true)
     try {
-      const auth = await pb.collection('users').authWithPassword(v.email, v.senha)
-      const u = auth.record
-      onEntrou({ id: u.id, nome: String(u.get('name') || u.email.split('@')[0]), email: u.email })
+      if (ehCadastro) {
+        await pb.collection('users').create({
+          name: dados.nome,
+          email: dados.email,
+          password: dados.senha,
+          passwordConfirm: dados.senha,
+        })
+      }
+      const auth = await pb.collection('users').authWithPassword(dados.email, base.senha)
+      const r = auth.record
+      onEntrou({
+        id: r.id,
+        nome: String(r.get('name') || r.email.split('@')[0]),
+        email: r.email,
+      })
     } catch (err) {
-      // Sem erro de rede (sem resposta do servidor), avisa que o acesso falhou
-      // por conexão — não é "senha incorreta".
+      // Mostra o erro REAL do servidor: a mensagem do campo (ex. domínio,
+      // e-mail já cadastrado, senha curta) vai no próprio campo; as demais
+      // (regra de coleção, servidor, conexão) vão no toast, nunca falham em silêncio.
+      const errosDeCampo = extractFieldErrors(err)
+      if (errosDeCampo.email) {
+        setErros({ email: errosDeCampo.email })
+        return
+      }
       const semResposta = err instanceof ClientResponseError && err.status === 0
       toast.error(
         semResposta
           ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
-          : 'E-mail ou senha incorretos.',
+          : ehCadastro
+            ? getErrorMessage(err) || 'Não foi possível criar a conta. Tente novamente.'
+            : 'E-mail ou senha incorretos.',
       )
-    }
-  }
-
-  async function aoCadastrar(v: FormCadastro) {
-    if (!eEmailPlanner(v.email)) {
-      cadastrar.setError('email', {
-        message: `Somente e-mails com o domínio @${DOMINIO} podem se cadastrar.`,
-      })
-      return
-    }
-    try {
-      const u = await pb.collection('users').create({
-        name: v.nome,
-        email: v.email,
-        password: v.senha,
-        passwordConfirm: v.senha,
-      })
-      const auth = await pb.collection('users').authWithPassword(v.email, v.senha)
-      void u
-      const r = auth.record
-      onEntrou({ id: r.id, nome: String(r.get('name') || r.email.split('@')[0]), email: r.email })
-    } catch (err) {
-      // Mostra o erro REAL do servidor: a mensagem do campo (ex. domínio,
-      // e-mail já cadastrado, senha curta) vai no próprio campo; as demais
-      // (regra de coleção, servidor) vão no toast, nunca falham em silêncio.
-      const errosDeCampo = extractFieldErrors(err)
-      if (errosDeCampo.email) {
-        cadastrar.setError('email', { message: errosDeCampo.email }, { shouldFocus: true })
-        return
-      }
-      toast.error(getErrorMessage(err) || 'Não foi possível criar a conta. Tente novamente.')
+    } finally {
+      setEnviando(false)
     }
   }
 
@@ -160,7 +173,7 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
               <button
                 key={m}
                 type="button"
-                onClick={() => setModo(m)}
+                onClick={() => trocarModo(m)}
                 aria-pressed={modo === m}
                 className={cn(
                   'rounded-md px-3 py-2 text-[12.5px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1860a8]',
@@ -174,150 +187,94 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
             ))}
           </div>
 
-          {modo === 'entrar' ? (
-            <Form {...entrar}>
-              <form noValidate onSubmit={entrar.handleSubmit(aoEntrar)} className="space-y-4">
-                <FormField
-                  control={entrar.control}
-                  name="email"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>E-mail</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="email"
-                          autoComplete="username"
-                          spellCheck={false}
-                          enterKeyHint="next"
-                          placeholder="nome@construtoraplanner.com.br"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={entrar.control}
-                  name="senha"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Senha</FormLabel>
-                      <div className="relative">
-                        <FormControl>
-                          <Input
-                            type={verSenha ? 'text' : 'password'}
-                            autoComplete="current-password"
-                            enterKeyHint="go"
-                            required
-                            className="pr-10"
-                            {...field}
-                          />
-                        </FormControl>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="absolute right-0 top-0"
-                          aria-label={verSenha ? 'Ocultar senha' : 'Mostrar senha'}
-                          aria-pressed={verSenha}
-                          onClick={() => setVerSenha((v) => !v)}
-                        >
-                          {verSenha ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                        </Button>
-                      </div>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <BotaoEnviar
-                  enviando={entrar.formState.isSubmitting}
-                  rotuloParado="Entrar"
-                  rotuloEnviando="Entrando…"
-                />
-              </form>
-            </Form>
-          ) : (
-            <Form {...cadastrar}>
-              <form noValidate onSubmit={cadastrar.handleSubmit(aoCadastrar)} className="space-y-4">
-                <FormField
-                  control={cadastrar.control}
+          <form noValidate onSubmit={aoEnviar} className="space-y-4">
+            {modo === 'cadastrar' && (
+              <div className="space-y-2">
+                <Label htmlFor={idNome}>Nome completo</Label>
+                <Input
+                  id={idNome}
                   name="nome"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Nome completo</FormLabel>
-                      <FormControl>
-                        <Input autoComplete="name" enterKeyHint="next" required {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
+                  autoComplete="name"
+                  enterKeyHint="next"
+                  required
+                  value={campos.nome}
+                  onChange={(e) => definir('nome', e.target.value)}
+                  aria-invalid={!!erros.nome}
                 />
-                <FormField
-                  control={cadastrar.control}
-                  name="email"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>E-mail</FormLabel>
-                      <FormDescription>
-                        Somente e-mails <b>@{DOMINIO}</b> são aceitos.
-                      </FormDescription>
-                      <FormControl>
-                        <Input
-                          type="email"
-                          autoComplete="username"
-                          spellCheck={false}
-                          enterKeyHint="next"
-                          placeholder="nome@construtoraplanner.com.br"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={cadastrar.control}
+                {erros.nome && <p className="text-sm font-medium text-destructive">{erros.nome}</p>}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <Label htmlFor={idEmail}>E-mail</Label>
+              {modo === 'cadastrar' && (
+                <p id={`${idEmail}-descricao`} className="text-sm text-muted-foreground">
+                  Somente e-mails <b>@{DOMINIO}</b> são aceitos.
+                </p>
+              )}
+              <Input
+                id={idEmail}
+                name="email"
+                type="email"
+                autoComplete="username"
+                spellCheck={false}
+                enterKeyHint="next"
+                aria-describedby={modo === 'cadastrar' ? `${idEmail}-descricao` : undefined}
+                placeholder="nome@construtoraplanner.com.br"
+                value={campos.email}
+                onChange={(e) => definir('email', e.target.value)}
+                aria-invalid={!!erros.email}
+              />
+              {erros.email && <p className="text-sm font-medium text-destructive">{erros.email}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor={idSenha}>Senha</Label>
+              {modo === 'cadastrar' && (
+                <p id={`${idSenha}-descricao`} className="text-sm text-muted-foreground">
+                  Mínimo de 8 caracteres.
+                </p>
+              )}
+              <div className="relative">
+                <Input
+                  id={idSenha}
                   name="senha"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Senha</FormLabel>
-                      <FormDescription>Mínimo de 8 caracteres.</FormDescription>
-                      <div className="relative">
-                        <FormControl>
-                          <Input
-                            type={verSenha ? 'text' : 'password'}
-                            autoComplete="new-password"
-                            enterKeyHint="go"
-                            required
-                            className="pr-10"
-                            {...field}
-                          />
-                        </FormControl>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="absolute right-0 top-0"
-                          aria-label={verSenha ? 'Ocultar senha' : 'Mostrar senha'}
-                          aria-pressed={verSenha}
-                          onClick={() => setVerSenha((v) => !v)}
-                        >
-                          {verSenha ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                        </Button>
-                      </div>
-                      <FormMessage />
-                    </FormItem>
-                  )}
+                  type={verSenha ? 'text' : 'password'}
+                  autoComplete={modo === 'cadastrar' ? 'new-password' : 'current-password'}
+                  enterKeyHint="go"
+                  required
+                  aria-describedby={modo === 'cadastrar' ? `${idSenha}-descricao` : undefined}
+                  className="pr-10"
+                  value={campos.senha}
+                  onChange={(e) => definir('senha', e.target.value)}
+                  aria-invalid={!!erros.senha}
                 />
-                <BotaoEnviar
-                  enviando={cadastrar.formState.isSubmitting}
-                  rotuloParado="Criar conta"
-                  rotuloEnviando="Criando conta…"
-                />
-              </form>
-            </Form>
-          )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-0 top-0"
+                  aria-label={verSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                  aria-pressed={verSenha}
+                  onClick={() => setVerSenha((v) => !v)}
+                >
+                  {verSenha ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                </Button>
+              </div>
+              {erros.senha && <p className="text-sm font-medium text-destructive">{erros.senha}</p>}
+            </div>
+
+            <Button type="submit" aria-disabled={enviando} className="w-full font-bold">
+              {enviando && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {enviando
+                ? modo === 'cadastrar'
+                  ? 'Criando conta…'
+                  : 'Entrando…'
+                : modo === 'cadastrar'
+                  ? 'Criar conta'
+                  : 'Entrar'}
+            </Button>
+          </form>
         </div>
 
         <p className="mt-4 text-center text-[11px] text-[#6b7f94]">
@@ -325,22 +282,5 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
         </p>
       </div>
     </div>
-  )
-}
-
-function BotaoEnviar({
-  enviando,
-  rotuloParado,
-  rotuloEnviando,
-}: {
-  enviando: boolean
-  rotuloParado: string
-  rotuloEnviando: string
-}) {
-  return (
-    <Button type="submit" aria-disabled={enviando} className="w-full font-bold">
-      {enviando && <Loader2 className="animate-spin" aria-hidden="true" />}
-      {enviando ? rotuloEnviando : rotuloParado}
-    </Button>
   )
 }
