@@ -14,8 +14,10 @@
  * os callbacks em pool separado e top-level functions/vars dão ReferenceError.
  */
 
-// Cadastro: só o domínio Planner; conta recém-criada já entra verificada
-// (sem e-mail de confirmação — decisão do dono do app, domínio já fechado).
+// Cadastro: só o domínio Planner. A conta nasce NÃO verificada: o PocketBase
+// envia o e-mail de confirmação no fim do create (onRecordCreateRequest) e o
+// login só passa para contas verified=true (onlyVerified na coleção, migration
+// 0005). NÃO setar setVerified(true) aqui — anularia a confirmação por e-mail.
 onRecordCreateRequest((e) => {
   var email = ''
   try {
@@ -26,7 +28,6 @@ onRecordCreateRequest((e) => {
   var partes = String(email).trim().toLowerCase().split('@')
   var dominio = partes.length === 2 ? partes[1] : ''
   if (dominio === 'construtoraplanner.com.br') {
-    e.record.setVerified(true)
     e.next()
     return
   }

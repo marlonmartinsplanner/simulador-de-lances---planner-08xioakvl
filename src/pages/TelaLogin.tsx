@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import { ClientResponseError } from 'pocketbase'
 import { z } from 'zod'
-import { Eye, EyeOff, Loader2 } from 'lucide-react'
+import { Eye, EyeOff, Loader2, MailCheck } from 'lucide-react'
 
 import pb from '@/lib/pocketbase/client'
 // Imagens institucionais (as MESMAS usadas no topo do simulador em Simulador.tsx).
@@ -52,6 +52,13 @@ type Erros = Partial<Record<keyof Campos, string>>
 const CAMPOS_VAZIOS: Campos = { nome: '', email: '', senha: '' }
 
 /**
+ * Estado da tela "Confirme seu e-mail": aparece depois do cadastro (e também
+ * quando um login cai porque a conta ainda não está confirmada). Guarda o
+ * e-mail para o botão "Reenviar e-mail de confirmação".
+ */
+type Tela = { tipo: 'formulario' } | { tipo: 'confirmar'; email: string }
+
+/**
  * Tela de login/cadastro exibida antes do simulador. Estilo institucional Planner:
  * split-screen — painel visual com o banner institucional de um lado e o
  * formulário em card branco do outro; no celular empilha (logo, banner fino,
@@ -61,13 +68,21 @@ const CAMPOS_VAZIOS: Campos = { nome: '', email: '', senha: '' }
  * formulário entre o teclado e o valor: cada tecla digitada passa direto para o
  * campo — não há nada que possa prender foco, bloquear digitação ou resetar o
  * valor enquanto o usuário escreve. A validação (zod) roda só no envio.
+ *
+ * Confirmação de e-mail real: a conta nasce não verificada e o PocketBase envia
+ * o e-mail de confirmação no cadastro; o login só passa para contas verificadas
+ * (onlyVerified na coleção users). Quando o login falha por conta não
+ * confirmada, mostra a tela "Confirme seu e-mail" com botão de reenvio
+ * (pb.collection('users').requestVerification(email)).
  */
 export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) => void }) {
   const [modo, setModo] = useState<'entrar' | 'cadastrar'>('entrar')
   const [verSenha, setVerSenha] = useState(false)
   const [enviando, setEnviando] = useState(false)
+  const [reenviando, setReenviando] = useState(false)
   const [campos, setCampos] = useState<Campos>(CAMPOS_VAZIOS)
   const [erros, setErros] = useState<Erros>({})
+  const [tela, setTela] = useState<Tela>({ tipo: 'formulario' })
 
   const idNome = useId()
   const idEmail = useId()
@@ -77,12 +92,28 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
     setModo(m)
     setErros({})
     setVerSenha(false)
+    setTela({ tipo: 'formulario' })
   }
 
   function definir(campo: keyof Campos, valor: string) {
     setCampos((c) => ({ ...c, [campo]: valor }))
     // Apaga o erro do campo assim que o usuário começa a corrigi-lo.
     setErros((e) => (e[campo] ? { ...e, [campo]: undefined } : e))
+  }
+
+  /** Envia o e-mail de confirmação do PocketBase para o e-mail informado. */
+  async function reenviarConfirmacao(email: string) {
+    if (reenviando) return
+    setReenviando(true)
+    try {
+      await pb.collection('users').requestVerification(email)
+      toast.success(`E-mail de confirmação enviado para ${email}. Se não aparecer, confira o spam.`)
+    } catch {
+      // Não revela se o e-mail existe ou não; o usuário tentará de novo.
+      toast.error('Não foi possível reenviar agora. Confira o e-mail digitado e tente novamente.')
+    } finally {
+      setReenviando(false)
+    }
   }
 
   async function aoEnviar(ev: React.FormEvent) {
@@ -115,6 +146,10 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
           password: dados.senha,
           passwordConfirm: dados.senha,
         })
+        // Conta criada e NÃO verificada: o PocketBase já disparou o e-mail de
+        // confirmação no create. Mostra a tela "Confirme seu e-mail" — sem logar.
+        setTela({ tipo: 'confirmar', email: dados.email })
+        return
       }
       const auth = await pb.collection('users').authWithPassword(dados.email, base.senha)
       const r = auth.record
@@ -128,10 +163,26 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       // e-mail já cadastrado, senha curta) vai no próprio campo; as demais
       // (regra de coleção, servidor, conexão) vão no toast, nunca falham em silêncio.
       const errosDeCampo = extractFieldErrors(err)
-      if (errosDeCampo.email) {
+      if (ehCadastro && errosDeCampo.email) {
         setErros({ email: errosDeCampo.email })
         return
       }
+
+      // Login bloqueado porque a conta ainda não confirmou o e-mail
+      // (onlyVerified=true): erro "Failed to authenticate." (400). Oferece o
+      // reenvio em vez do "E-mail ou senha incorretos", que confundiria.
+      const naoConfirmada =
+        !ehCadastro &&
+        err instanceof ClientResponseError &&
+        err.status === 400 &&
+        !errosDeCampo.email &&
+        /authenticate|verified/i.test(err.message || '')
+
+      if (naoConfirmada) {
+        setTela({ tipo: 'confirmar', email: base.email })
+        return
+      }
+
       const semResposta = err instanceof ClientResponseError && err.status === 0
       toast.error(
         semResposta
@@ -143,6 +194,69 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
     } finally {
       setEnviando(false)
     }
+  }
+
+  if (tela.tipo === 'confirmar') {
+    return (
+      <div className="min-h-dvh bg-[#f4f8fc] lg:flex">
+        <PainelVisual />
+        <div className="flex flex-1 items-center justify-center px-4 py-8 lg:h-dvh lg:overflow-y-auto lg:px-10">
+          <div className="w-full max-w-md">
+            <div className="rounded-[13px] border border-[#d3dfeb] bg-white p-6 text-center shadow-[0_8px_30px_rgba(20,80,150,0.14)] sm:p-8">
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full"
+                style={{ background: 'rgba(24,96,168,0.10)' }}
+              >
+                <MailCheck className="h-7 w-7 text-[#1860a8]" />
+              </div>
+              <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
+                Confirme seu e-mail
+              </h1>
+              <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
+                Enviamos um link de confirmação para{' '}
+                <b className="break-all text-[#0d3563]">{tela.email}</b>. Abra o e-mail e clique em{' '}
+                <b>Confirmar e-mail</b> para ativar seu acesso — depois disso, volte aqui e faça
+                login normalmente.
+              </p>
+              <p className="mt-2 text-[12.5px] text-[#6b7f94]">
+                Não recebeu? Confira também a caixa de spam.
+              </p>
+
+              <div className="mt-6 space-y-3">
+                <Button
+                  type="button"
+                  aria-disabled={reenviando}
+                  onClick={() => reenviarConfirmacao(tela.email)}
+                  className="w-full font-bold text-white"
+                  style={{
+                    background: 'linear-gradient(135deg, #0d3563 0%, #1860a8 62%, #14508c 100%)',
+                  }}
+                >
+                  {reenviando && <Loader2 className="animate-spin" aria-hidden="true" />}
+                  {reenviando ? 'Reenviando…' : 'Reenviar e-mail de confirmação'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setCampos((c) => ({ ...c, email: tela.email, senha: '' }))
+                    setTela({ tipo: 'formulario' })
+                  }}
+                  className="w-full font-bold"
+                >
+                  Voltar para o login
+                </Button>
+              </div>
+            </div>
+
+            <p className="mt-4 text-center text-[11px] text-[#6b7f94]">
+              Acesso exclusivo para colaboradores da Construtora Planner Engenharia.
+            </p>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   const alternancia = (
@@ -262,62 +376,7 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
 
   return (
     <div className="min-h-dvh bg-[#f4f8fc] lg:flex">
-      {/* ── Painel visual (esquerda em telas largas; banner fino no mobile) ── */}
-      <div
-        className="relative flex w-full flex-col justify-between overflow-hidden bg-[#0d3563] lg:h-dvh lg:w-[46%] lg:shrink-0"
-        style={{ minHeight: '10rem' }}
-      >
-        <img
-          src={bannerPlanner}
-          alt=""
-          aria-hidden="true"
-          className="absolute inset-0 h-full w-full object-cover"
-          width={1747}
-          height={910}
-        />
-        {/* Véu azul-escuro para legibilidade do texto sobre o banner */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(115deg, rgba(13,53,99,0.92) 0%, rgba(13,53,99,0.66) 38%, rgba(13,53,99,0.18) 72%, rgba(13,53,99,0.42) 100%)',
-          }}
-        />
-
-        {/* Logo em card branco (o logo tem fundo branco — não pode sumir no banner) */}
-        <div className="relative z-10 p-6 lg:p-10">
-          <div className="inline-block rounded-xl bg-white p-3 shadow-lg shadow-[#0d3563]/30">
-            <img
-              src={logoPlanner}
-              alt="Planner Construtora — Engenharia"
-              className="h-11 w-auto lg:h-14"
-              width={512}
-              height={170}
-            />
-          </div>
-        </div>
-
-        {/* Texto institucional sobre o banner */}
-        <div className="relative z-10 p-6 text-white lg:p-10">
-          <div
-            className="mb-3 inline-block rounded-[20px] px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider"
-            style={{
-              background: 'rgba(255,255,255,0.16)',
-              border: '1px solid rgba(255,255,255,0.25)',
-            }}
-          >
-            Construtora Planner Engenharia
-          </div>
-          <h1 className="text-[26px] font-extrabold leading-tight tracking-tight lg:text-[32px]">
-            Simulador de Lances
-          </h1>
-          <p className="mt-2 max-w-sm text-[13px] leading-relaxed opacity-95">
-            Acesso restrito — entre com seu e-mail da Planner para simular lances, prazos e
-            composição de preço.
-          </p>
-        </div>
-      </div>
+      <PainelVisual />
 
       {/* ── Formulário (direita; centralizado verticalmente em telas largas) ── */}
       <div className="flex flex-1 items-center justify-center px-4 py-8 lg:h-dvh lg:overflow-y-auto lg:px-10">
@@ -344,6 +403,67 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
             Acesso exclusivo para colaboradores da Construtora Planner Engenharia.
           </p>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Painel visual da esquerda (banner + logo + texto institucional), compartilhado pelas duas telas. */
+function PainelVisual() {
+  return (
+    <div
+      className="relative flex w-full flex-col justify-between overflow-hidden bg-[#0d3563] lg:h-dvh lg:w-[46%] lg:shrink-0"
+      style={{ minHeight: '10rem' }}
+    >
+      <img
+        src={bannerPlanner}
+        alt=""
+        aria-hidden="true"
+        className="absolute inset-0 h-full w-full object-cover"
+        width={1747}
+        height={910}
+      />
+      {/* Véu azul-escuro para legibilidade do texto sobre o banner */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(115deg, rgba(13,53,99,0.92) 0%, rgba(13,53,99,0.66) 38%, rgba(13,53,99,0.18) 72%, rgba(13,53,99,0.42) 100%)',
+        }}
+      />
+
+      {/* Logo em card branco (o logo tem fundo branco — não pode sumir no banner) */}
+      <div className="relative z-10 p-6 lg:p-10">
+        <div className="inline-block rounded-xl bg-white p-3 shadow-lg shadow-[#0d3563]/30">
+          <img
+            src={logoPlanner}
+            alt="Planner Construtora — Engenharia"
+            className="h-11 w-auto lg:h-14"
+            width={512}
+            height={170}
+          />
+        </div>
+      </div>
+
+      {/* Texto institucional sobre o banner */}
+      <div className="relative z-10 p-6 text-white lg:p-10">
+        <div
+          className="mb-3 inline-block rounded-[20px] px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider"
+          style={{
+            background: 'rgba(255,255,255,0.16)',
+            border: '1px solid rgba(255,255,255,0.25)',
+          }}
+        >
+          Construtora Planner Engenharia
+        </div>
+        <h1 className="text-[26px] font-extrabold leading-tight tracking-tight lg:text-[32px]">
+          Simulador de Lances
+        </h1>
+        <p className="mt-2 max-w-sm text-[13px] leading-relaxed opacity-95">
+          Acesso restrito — entre com seu e-mail da Planner para simular lances, prazos e composição
+          de preço.
+        </p>
       </div>
     </div>
   )
