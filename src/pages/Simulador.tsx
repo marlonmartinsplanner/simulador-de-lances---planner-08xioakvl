@@ -4,7 +4,8 @@ import { useEffect, useRef } from 'react'
 // mesmo domínio: localStorage, pdf.js por CDN, exportações e impressão
 // funcionam exatamente como no original. As imagens institucionais
 // (banner e logo) enviadas pelo usuário entram por cima dos base64 embutidos.
-import htmlBruto from '@/assets/simulador-lances-planner-v3-9c8dd.html?raw'
+import pb from '@/lib/pocketbase/client'
+import htmlBruto from '@/assets/simulador-lances-planner-792d1.html?raw'
 import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
 import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
@@ -52,6 +53,8 @@ export default function SimuladorPage({
       tipo: 'planner.usuario',
       nome: usuario.nome,
       email: usuario.email,
+      token: pb.authStore.token,
+      apiUrl: import.meta.env.VITE_POCKETBASE_URL || pb.baseUrl,
     }
     frame.current.contentWindow.postMessage(payload, window.location.origin)
   }
