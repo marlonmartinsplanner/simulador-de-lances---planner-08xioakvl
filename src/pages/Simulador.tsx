@@ -7,8 +7,15 @@ import { useEffect, useRef, useState } from 'react'
 import htmlBruto from '@/assets/simulador-lances-planner-v3-9c8dd.html?raw'
 import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
 import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
+import type { UsuarioPlanner } from '@/pages/TelaLogin'
 
-export default function SimuladorPage() {
+export default function SimuladorPage({
+  usuario,
+  onSair,
+}: {
+  usuario: UsuarioPlanner
+  onSair: () => void
+}) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [pronto, setPronto] = useState(false)
 
@@ -32,12 +39,38 @@ export default function SimuladorPage() {
     setPronto(true)
   }, [pronto])
 
+  // Identidade do usuário logado para o simulador (aba Auditoria: campo "Quem").
+  // Vai por postMessage quando o iframe termina de carregar e sempre que o
+  // usuário logado muda (ex.: troca de conta).
+  useEffect(() => {
+    if (!pronto || !frame.current?.contentWindow) return
+    const payload = {
+      tipo: 'planner.usuario',
+      nome: usuario.nome,
+      email: usuario.email,
+    }
+    frame.current.contentWindow.postMessage(payload, window.location.origin)
+  }, [pronto, usuario])
+
   return (
-    <iframe
-      ref={frame}
-      title="Simulador de Lances — Construtora Planner Engenharia"
-      className="fixed inset-0 h-full w-full border-0"
-      style={{ height: '100dvh' }}
-    />
+    <div className="fixed inset-0 flex flex-col" style={{ height: '100dvh' }}>
+      <div className="flex items-center justify-end gap-3 border-b border-[#d3dfeb] bg-white px-4 py-2">
+        <span className="text-[12px] text-[#4a6179]">
+          {usuario.nome} <span className="text-[#8ba0b5]">·</span> {usuario.email}
+        </span>
+        <button
+          type="button"
+          onClick={onSair}
+          className="rounded-md border border-[#c6d5e4] px-3 py-1.5 text-[12px] font-bold text-[#0d3563] transition-colors hover:bg-[#eef2f8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1860a8]"
+        >
+          Sair
+        </button>
+      </div>
+      <iframe
+        ref={frame}
+        title="Simulador de Lances — Construtora Planner Engenharia"
+        className="w-full flex-1 border-0"
+      />
+    </div>
   )
 }

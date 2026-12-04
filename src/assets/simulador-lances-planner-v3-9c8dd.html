@@ -2784,7 +2784,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.16 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.17 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -3269,6 +3269,36 @@
         return { calcular: calcular, escada: escada, analisar: analisar, n2: n2 }
       })()
       /*===ENGINE-END===*/
+    </script>
+
+    <script>
+      /* v0.0.17 — identidade do usuário logado.
+   A tela de login fica fora do iframe (React, em src/pages/TelaLogin.tsx).
+   Quando o simulador termina de carregar, o React manda a identidade por
+   postMessage {tipo:'planner.usuario', nome, email}. Aqui guardamos o nome
+   no mesmo lugar onde o campo manual "Quem" da Auditoria gravava, então o
+   log nasce já identificado (e ainda pode ser editado à mão na aba). */
+      ;(function () {
+        var OrigemSegura = window.location.ancestorOrigins
+          ? window.location.ancestorOrigins[0]
+          : window.location.origin
+        window.addEventListener('message', function (ev) {
+          if (ev.origin !== OrigemSegura) return
+          var d = ev.data
+          if (!d || d.tipo !== 'planner.usuario') return
+          var nome = String(d.nome || '').trim()
+          var email = String(d.email || '').trim()
+          var identidade = nome && email ? nome + ' <' + email + '>' : nome || email
+          if (!identidade) return
+          try {
+            localStorage.setItem('planner.lances.audQuem.v1', identidade)
+          } catch (e) {}
+          var inp = document.getElementById('audQuem')
+          if (inp) inp.value = identidade
+          var lista = document.getElementById('audLista')
+          if (lista && window.renderAuditoria) window.renderAuditoria()
+        })
+      })()
     </script>
 
     <script>
@@ -6656,6 +6686,7 @@
 
         /* monta a tabela da aba Auditoria (Quando / Quem / Licitação / Local / O quê / Detalhe, decrescente) */
         function renderAuditoria() {
+          window.renderAuditoria = renderAuditoria
           var el = $('audLista')
           if (!el) return
           var log = lerAud()
@@ -6706,7 +6737,10 @@
         ;(function () {
           var inp = $('audQuem')
           if (inp) {
-            inp.value = lerAudQuem()
+            /* v0.0.17 — "Quem" vem do usuário autenticado (postMessage do React),
+       gravado na mesma chave que o campo manual usava. Só preenche se o
+       campo estiver vazio, para não sobrescrever o que já foi digitado. */
+            if (!inp.value.trim() && lerAudQuem()) inp.value = lerAudQuem()
             inp.addEventListener('change', function () {
               var n = inp.value.trim()
               gravarAudQuem(n)
