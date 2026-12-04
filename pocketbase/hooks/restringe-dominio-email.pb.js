@@ -12,6 +12,11 @@
  * O PocketBase valida o formato do e-mail; aqui validamos o DOMÍNIO, que nenhuma
  * regra de coleção cobre. Toda a lógica fica inline no callback: o JSVM executa
  * os callbacks em pool separado e top-level functions/vars dão ReferenceError.
+ *
+ * DIAGNÓSTICO: o PocketBase responde "Failed to create record." (400 genérico,
+ * sem detalhe de campo) quando o erro da gravação NÃO é de validação. Por isso
+ * o e.next() do cadastro fica embrulhado em try/catch que registra o erro real
+ * em console (aba hooks dos logs) antes de relançá-lo sem alterar a resposta.
  */
 
 // Cadastro: só o domínio Planner. A conta nasce NÃO verificada: o frontend
@@ -26,22 +31,35 @@ onRecordCreateRequest((e) => {
   } catch (err) {
     email = ''
   }
+  console.log('[cadastro-users] create recebido para: ' + String(email))
   var partes = String(email).trim().toLowerCase().split('@')
   var dominio = partes.length === 2 ? partes[1] : ''
-  if (dominio === 'construtoraplanner.com.br') {
-    e.next()
-    return
-  }
-  throw new ApiError(
-    400,
-    'Somente e-mails com o domínio @construtoraplanner.com.br podem se cadastrar.',
-    {
-      email: {
-        code: 'invalid_domain',
-        message: 'Use um e-mail com o domínio @construtoraplanner.com.br.',
+  if (dominio !== 'construtoraplanner.com.br') {
+    console.log('[cadastro-users] rejeitado: domínio fora da trava -> ' + dominio)
+    throw new ApiError(
+      400,
+      'Somente e-mails com o domínio @construtoraplanner.com.br podem se cadastrar.',
+      {
+        email: {
+          code: 'invalid_domain',
+          message: 'Use um e-mail com o domínio @construtoraplanner.com.br.',
+        },
       },
-    },
-  )
+    )
+  }
+  try {
+    e.next()
+    console.log('[cadastro-users] e.next() ok para: ' + String(email))
+  } catch (errGravacao) {
+    var detalhe = ''
+    try {
+      detalhe = JSON.stringify(errGravacao)
+    } catch (_) {
+      detalhe = ''
+    }
+    console.log('[cadastro-users] erro real na gravação: ' + String(errGravacao) + ' | ' + detalhe)
+    throw errGravacao
+  }
 }, 'users')
 
 // Troca de e-mail depois: continua só dentro do domínio Planner.
