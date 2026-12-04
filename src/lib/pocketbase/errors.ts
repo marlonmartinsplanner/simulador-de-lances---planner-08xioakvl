@@ -28,13 +28,21 @@ export function extractFieldErrors(error: unknown): FieldErrors {
  * servidor (mesmo 400/500) e NUNCA deve virar aviso de conexão.
  */
 export function ehFalhaRede(error: unknown): boolean {
+  // ClientResponseError com status > 0 = o SERVIDOR RESPONDEU (mesmo 400/401/403/500):
+  // NUNCA é falha de rede, por mais parecida que a mensagem pareça.
   if (error instanceof ClientResponseError) return error.status === 0
-  // Erros que não vieram do cliente PocketBase: TypeError do fetch (rede/DNS)
-  // ou AbortError de timeout também significam ausência de resposta HTTP.
-  if (error instanceof Error) {
-    return error.name === 'AbortError' || error.name === 'TypeError'
-  }
-  return false
+  if (!(error instanceof Error)) return false
+  // AbortError de timeout: a requisição foi cancelada sem resposta.
+  if (error.name === 'AbortError') return true
+  // TypeError SÓ conta como rede quando a mensagem é a do fetch rejeitado
+  // ("Failed to fetch", "NetworkError when attempting to fetch resource",
+  // "Load failed" — Safari). Um TypeError qualquer (bug de código, valor
+  // undefined chamando função…) NÃO é falha de rede e não deve virar aviso
+  // de conexão com o servidor no ar.
+  if (error.name !== 'TypeError') return false
+  return /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(
+    error.message,
+  )
 }
 
 export function getErrorMessage(error: unknown): string {

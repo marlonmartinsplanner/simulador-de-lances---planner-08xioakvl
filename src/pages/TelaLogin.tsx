@@ -227,8 +227,25 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       // Sem esse texto (ex.: "Failed to authenticate." = senha errada), cai no
       // "E-mail ou senha incorretos." abaixo — JAMAIS no aviso de conexão,
       // pois o servidor RESPONDEU 400.
+      // O texto identificável do hook ("Account has not confirmed the e-mail.")
+      // vive na MENSAGEM BRUTA do erro (error.response.message). O
+      // getErrorMessage() devolve a mensagem do CAMPO (em português, do
+      // validationData) quando ela existe — testar contra ela quebrava a
+      // detecção e mandava o usuário para "E-mail ou senha incorretos." em vez
+      // da tela "Confirme seu e-mail". Também aceitamos o code do campo
+      // (account_not_verified), que é estável entre versões.
+      const mensagemBruta =
+        err instanceof ClientResponseError ? String(err.response?.message ?? '') : ''
+      const dadosBrutos: unknown =
+        err instanceof ClientResponseError ? err.response?.data : undefined
+      const codigoIdentity =
+        dadosBrutos && typeof dadosBrutos === 'object' && 'identity' in dadosBrutos
+          ? String((dadosBrutos as { identity?: { code?: unknown } }).identity?.code ?? '')
+          : ''
       const naoConfirmada =
-        !ehCadastro && !errosDeCampo.email && /confirmed the e-mail/i.test(getErrorMessage(err))
+        !ehCadastro &&
+        !errosDeCampo.email &&
+        (/confirmed the e-mail/i.test(mensagemBruta) || codigoIdentity === 'account_not_verified')
 
       if (naoConfirmada) {
         setTela({ tipo: 'confirmar', email: base.email })
