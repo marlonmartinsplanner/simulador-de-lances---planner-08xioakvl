@@ -247,8 +247,27 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
         !errosDeCampo.email &&
         (/confirmed the e-mail/i.test(mensagemBruta) || codigoIdentity === 'account_not_verified')
 
+      // Conta inexistente para este e-mail — diferente de senha errada. Acontece
+      // quando a conta foi APAGADA no painel (foi o caso do diagnóstico da
+      // v0.0.38: a conta do marlon foi excluída e nenhum login/entra). Mensagem
+      // NEUTRA: o PocketBase não revela existência de conta por design; aqui o
+      // usuário aprende que redefinir senha não vai funcionar, e o caminho certo
+      // é criar a conta de novo (aba "Criar conta").
+      const contaInexistente =
+        !ehCadastro &&
+        !errosDeCampo.email &&
+        mensagemBruta.toLowerCase().includes('não encontramos uma conta para')
+
       if (naoConfirmada) {
         setTela({ tipo: 'confirmar', email: base.email })
+        return
+      }
+
+      if (contaInexistente) {
+        setErros({
+          email:
+            'Não encontramos uma conta para este e-mail. Se já teve acesso e não lembra, crie a conta novamente na aba "Criar conta".',
+        })
         return
       }
 

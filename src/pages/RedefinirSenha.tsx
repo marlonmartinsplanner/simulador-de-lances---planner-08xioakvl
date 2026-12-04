@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ClientResponseError } from 'pocketbase'
 import { z } from 'zod'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
 
@@ -11,6 +12,30 @@ import { PainelVisual } from './TelaLogin'
 
 type Estado = 'formulario' | 'salvando' | 'sucesso' | 'erro'
 type Erros = Partial<Record<'senha' | 'confirmacao', string>>
+
+/**
+ * Distingue, no erro do confirm-password-reset, o que o USUÁRIO pode corrigir
+ * na própria tela (senha curta, senhas diferentes — o servidor responde 400
+ * com detalhes por campo) de um link inválido/expirado/usado. Sem isso, uma
+ * senha de 7 caracteres exibia "link inválido" e o usuário pedia um novo
+ * e-mail para sempre — nunca concluindo a redefinição.
+ */
+function errosDoServidor(error: unknown): Erros | null {
+  if (!(error instanceof ClientResponseError) || error.status === 0) return null
+  const data = error.response?.data
+  const novos: Erros = {}
+  if (data && typeof data === 'object') {
+    for (const campo of ['password', 'passwordConfirm'] as const) {
+      const detalhe = (data as Record<string, { message?: unknown }>)[campo]
+      if (detalhe && typeof detalhe.message === 'string') {
+        novos[campo === 'password' ? 'senha' : 'confirmacao'] = detalhe.message
+      }
+    }
+  }
+  // Com mensagem de campo aproveitável, devolve para exibir no próprio campo;
+  // sem nenhuma (token expirado/usado, resposta genérica), é "link ruim".
+  return Object.keys(novos).length > 0 ? novos : null
+}
 
 const schema = z
   .object({
@@ -59,8 +84,18 @@ export default function RedefinirSenha() {
       setSenha('')
       setConfirmacao('')
       setEstado('sucesso')
-    } catch {
-      // Token inválido, expirado ou já usado (o PocketBase responde 400).
+    } catch (error) {
+      // Erro que o USUÁRIO pode corrigir na tela (senha curta, senhas
+      // diferentes): mostra no campo e deixa o formulário aberto — o link
+      // continua válido, só a tentativa falhou.
+      const deCampo = errosDoServidor(error)
+      if (deCampo) {
+        setErros(deCampo)
+        setEstado('formulario')
+        return
+      }
+      // Token inválido, expirado ou já usado (o PocketBase responde 400
+      // sem detalhe de campo).
       setEstado('erro')
     }
   }

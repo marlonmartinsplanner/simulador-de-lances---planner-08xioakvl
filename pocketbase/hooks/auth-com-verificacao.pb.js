@@ -1,39 +1,38 @@
 /**
- * Login (auth-with-password) com mensagem própria para conta não confirmada.
+ * auth-with-password: distingue CONTA INEXISTENTE de SENHA ERRADA.
  *
- * Contexto: com onlyVerified=true na coleção users (migration 0005), o
- * PocketBase devolve o MESMO erro para senha errada e para conta existente
- * porém não confirmada: 400 "Failed to authenticate." — o frontend não
- * consegue diferenciar os dois casos para mostrar "Confirme seu e-mail"
- * em vez de "E-mail ou senha incorretos".
+ * Por padrão o PocketBase responde o MESMO 400 "Failed to authenticate." para
+ * os dois casos (para não revelar existência de contas). Depois do incidente
+ * da v0.0.38 — a conta do marlon_martins@ foi APAGADA pelo painel e o usuário
+ * passou dias tentando senha/redefinição contra uma conta que não existia mais
+ * — passamos a sinalizar o caso inexistente com mensagem identificável:
+ *   "No account found for this identity." (code "account_not_found")
+ * O frontend (TelaLogin) reconhece esse texto e explica que o caminho é criar
+ * a conta de novo — em vez do genérico "E-mail ou senha incorretos.".
  *
- * Aqui interceptamos o request de auth: se o e-mail existe e a conta está
- * NÃO verificada, substituímos a mensagem por uma identificável
- * ("Account has not confirmed the e-mail.", código "account_not_verified").
- * Tudo o que não for esse caso (senha errada, e-mail inexistente, 401…)
- * passa intocado pelo e.next() — o frontend mostra "E-mail ou senha
- * incorretos." para qualquer 400/401 de auth, e o aviso de CONEXÃO só
- * aparece quando a requisição não recebe resposta HTTP do servidor.
+ * SENHA ERRADA segue o fluxo nativo intocado (e.next()), para continuar
+ * respondendo o 400 padrão — o frontend mostra "E-mail ou senha incorretos."
+ * SOMENTE nesse caso.
  *
- * IMPORTANTE: o caminho de sucesso termina chamando e.next() UMA vez, no
- * fim do handler — handler sem e.next() faz o PocketBase nunca escrever a
- * resposta e o cliente fica pendurado (mesmo comportamento do hook de
- * cadastro, restringe-dominio-email.pb.js).
+ * Auditoria: cada tentativa de login registra o desfecho nos logs (aba hooks),
+ * para nunca mais depender de adivinhação.
+ *
+ * IMPORTANTE: o caminho de sucesso termina chamando e.next() UMA vez, no fim
+ * do handler — handler sem e.next() faz o PocketBase nunca escrever a resposta
+ * e o cliente fica pendurado (mesmo comportamento exigido pelos hooks de
+ * cadastro e de confirmação de e-mail).
  */
 
 onRecordAuthRequest((e) => {
-  var apenasChecagem = false
+  var corpo = null
   try {
-    // "withPassword" chega no body como identity/password; a checagem de
-    // conta não confirmada só faz sentido quando há senha no corpo (login
-    // por e-mail+senha). Outros métodos de auth passam direto.
-    var corpo = e.requestInfo().body
-    apenasChecagem = !corpo || !corpo['password']
+    corpo = e.requestInfo().body
   } catch (_) {
-    apenasChecagem = false
+    corpo = null
   }
 
-  if (apenasChecagem) {
+  // Sem senha no corpo (login por outros métodos): passa direto.
+  if (!corpo || !corpo['password']) {
     e.next()
     return
   }
@@ -52,9 +51,18 @@ onRecordAuthRequest((e) => {
     registro = null
   }
 
-  // Conta existe e NÃO confirmou o e-mail: erro identificável para o
-  // frontend abrir a tela "Confirme seu e-mail" com botão de reenvio.
-  if (registro && !registro.getBool('verified')) {
+  if (!registro) {
+    console.log('[login-users] conta INEXISTENTE: ' + String(identidade))
+    throw new ApiError(400, 'No account found for this identity.', {
+      identity: {
+        code: 'account_not_found',
+        message: 'Não encontramos uma conta para este e-mail.',
+      },
+    })
+  }
+
+  if (!registro.getBool('verified')) {
+    console.log('[login-users] conta NÃO confirmada: ' + String(identidade))
     throw new ApiError(400, 'Account has not confirmed the e-mail.', {
       identity: {
         code: 'account_not_verified',
@@ -64,6 +72,6 @@ onRecordAuthRequest((e) => {
     })
   }
 
-  // Todo o resto (senha errada, e-mail inexistente) segue o fluxo nativo.
+  console.log('[login-users] conta existe e está confirmada: ' + String(identidade))
   e.next()
 }, 'users')
