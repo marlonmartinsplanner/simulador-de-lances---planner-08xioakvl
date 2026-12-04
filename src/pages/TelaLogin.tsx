@@ -5,6 +5,9 @@ import { z } from 'zod'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 
 import pb from '@/lib/pocketbase/client'
+// Imagens institucionais (as MESMAS usadas no topo do simulador em Simulador.tsx).
+import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
+import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
 import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -49,7 +52,10 @@ type Erros = Partial<Record<keyof Campos, string>>
 const CAMPOS_VAZIOS: Campos = { nome: '', email: '', senha: '' }
 
 /**
- * Tela de login/cadastro exibida antes do simulador. Estilo institucional Planner.
+ * Tela de login/cadastro exibida antes do simulador. Estilo institucional Planner:
+ * split-screen — painel visual com o banner institucional de um lado e o
+ * formulário em card branco do outro; no celular empilha (logo, banner fino,
+ * formulário).
  *
  * Os campos são CONTROLADOS (value/onChange no state do React), sem biblioteca de
  * formulário entre o teclado e o valor: cada tecla digitada passa direto para o
@@ -139,21 +145,163 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
     }
   }
 
-  return (
-    <div
-      className="flex min-h-dvh flex-col items-center justify-center p-4"
-      style={{
-        background:
-          'radial-gradient(circle at 1px 1px, #cdd9e8 1px, transparent 0) 0 0/16px 16px, linear-gradient(160deg, #f4f8fc, #e9f1f9)',
-      }}
-    >
-      <div className="w-full max-w-md">
-        <div
-          className="rounded-t-[13px] px-6 py-5 text-white"
-          style={{ background: 'linear-gradient(135deg, #0d3563 0%, #1860a8 62%, #14508c 100%)' }}
+  const alternancia = (
+    <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-[#eef2f8] p-1">
+      {(['entrar', 'cadastrar'] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          onClick={() => trocarModo(m)}
+          aria-pressed={modo === m}
+          className={cn(
+            'rounded-md px-3 py-2 text-[12.5px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1860a8]',
+            modo === m ? 'bg-white text-[#0d3563] shadow-sm' : 'text-[#4a6179] hover:bg-white/60',
+          )}
         >
+          {m === 'entrar' ? 'Entrar' : 'Criar conta'}
+        </button>
+      ))}
+    </div>
+  )
+
+  const formulario = (
+    <form noValidate onSubmit={aoEnviar} className="space-y-4">
+      {modo === 'cadastrar' && (
+        <div className="space-y-2">
+          <Label htmlFor={idNome}>Nome completo</Label>
+          <Input
+            id={idNome}
+            name="nome"
+            autoComplete="name"
+            enterKeyHint="next"
+            required
+            value={campos.nome}
+            onChange={(e) => definir('nome', e.target.value)}
+            aria-invalid={!!erros.nome}
+          />
+          {erros.nome && <p className="text-sm font-medium text-destructive">{erros.nome}</p>}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Label htmlFor={idEmail}>E-mail</Label>
+        {modo === 'cadastrar' && (
+          <p id={`${idEmail}-descricao`} className="text-sm text-muted-foreground">
+            Somente e-mails <b>@{DOMINIO}</b> são aceitos.
+          </p>
+        )}
+        <Input
+          id={idEmail}
+          name="email"
+          type="email"
+          autoComplete="username"
+          spellCheck={false}
+          enterKeyHint="next"
+          aria-describedby={modo === 'cadastrar' ? `${idEmail}-descricao` : undefined}
+          placeholder="nome@construtoraplanner.com.br"
+          value={campos.email}
+          onChange={(e) => definir('email', e.target.value)}
+          aria-invalid={!!erros.email}
+        />
+        {erros.email && <p className="text-sm font-medium text-destructive">{erros.email}</p>}
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor={idSenha}>Senha</Label>
+        {modo === 'cadastrar' && (
+          <p id={`${idSenha}-descricao`} className="text-sm text-muted-foreground">
+            Mínimo de 8 caracteres.
+          </p>
+        )}
+        <div className="relative">
+          <Input
+            id={idSenha}
+            name="senha"
+            type={verSenha ? 'text' : 'password'}
+            autoComplete={modo === 'cadastrar' ? 'new-password' : 'current-password'}
+            enterKeyHint="go"
+            required
+            aria-describedby={modo === 'cadastrar' ? `${idSenha}-descricao` : undefined}
+            className="pr-10"
+            value={campos.senha}
+            onChange={(e) => definir('senha', e.target.value)}
+            aria-invalid={!!erros.senha}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute right-0 top-0"
+            aria-label={verSenha ? 'Ocultar senha' : 'Mostrar senha'}
+            aria-pressed={verSenha}
+            onClick={() => setVerSenha((v) => !v)}
+          >
+            {verSenha ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+          </Button>
+        </div>
+        {erros.senha && <p className="text-sm font-medium text-destructive">{erros.senha}</p>}
+      </div>
+
+      <Button
+        type="submit"
+        aria-disabled={enviando}
+        className="w-full font-bold text-white"
+        style={{ background: 'linear-gradient(135deg, #0d3563 0%, #1860a8 62%, #14508c 100%)' }}
+      >
+        {enviando && <Loader2 className="animate-spin" aria-hidden="true" />}
+        {enviando
+          ? modo === 'cadastrar'
+            ? 'Criando conta…'
+            : 'Entrando…'
+          : modo === 'cadastrar'
+            ? 'Criar conta'
+            : 'Entrar'}
+      </Button>
+    </form>
+  )
+
+  return (
+    <div className="min-h-dvh bg-[#f4f8fc] lg:flex">
+      {/* ── Painel visual (esquerda em telas largas; banner fino no mobile) ── */}
+      <div
+        className="relative flex w-full flex-col justify-between overflow-hidden bg-[#0d3563] lg:h-dvh lg:w-[46%] lg:shrink-0"
+        style={{ minHeight: '10rem' }}
+      >
+        <img
+          src={bannerPlanner}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover"
+          width={1747}
+          height={910}
+        />
+        {/* Véu azul-escuro para legibilidade do texto sobre o banner */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(115deg, rgba(13,53,99,0.92) 0%, rgba(13,53,99,0.66) 38%, rgba(13,53,99,0.18) 72%, rgba(13,53,99,0.42) 100%)',
+          }}
+        />
+
+        {/* Logo em card branco (o logo tem fundo branco — não pode sumir no banner) */}
+        <div className="relative z-10 p-6 lg:p-10">
+          <div className="inline-block rounded-xl bg-white p-3 shadow-lg shadow-[#0d3563]/30">
+            <img
+              src={logoPlanner}
+              alt="Planner Construtora — Engenharia"
+              className="h-11 w-auto lg:h-14"
+              width={512}
+              height={170}
+            />
+          </div>
+        </div>
+
+        {/* Texto institucional sobre o banner */}
+        <div className="relative z-10 p-6 text-white lg:p-10">
           <div
-            className="mb-2 inline-block rounded-[20px] px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider"
+            className="mb-3 inline-block rounded-[20px] px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider"
             style={{
               background: 'rgba(255,255,255,0.16)',
               border: '1px solid rgba(255,255,255,0.25)',
@@ -161,125 +309,41 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
           >
             Construtora Planner Engenharia
           </div>
-          <h1 className="text-[21px] font-extrabold tracking-tight">Simulador de Lances</h1>
-          <p className="mt-1 text-[12.5px] opacity-90">
-            Acesso restrito — entre com seu e-mail da Planner.
+          <h1 className="text-[26px] font-extrabold leading-tight tracking-tight lg:text-[32px]">
+            Simulador de Lances
+          </h1>
+          <p className="mt-2 max-w-sm text-[13px] leading-relaxed opacity-95">
+            Acesso restrito — entre com seu e-mail da Planner para simular lances, prazos e
+            composição de preço.
           </p>
         </div>
+      </div>
 
-        <div className="rounded-b-[13px] border border-t-0 border-[#d3dfeb] bg-white p-6 shadow-[0_1px_4px_rgba(20,80,150,0.08)]">
-          <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-[#eef2f8] p-1">
-            {(['entrar', 'cadastrar'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => trocarModo(m)}
-                aria-pressed={modo === m}
-                className={cn(
-                  'rounded-md px-3 py-2 text-[12.5px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1860a8]',
-                  modo === m
-                    ? 'bg-white text-[#0d3563] shadow-sm'
-                    : 'text-[#4a6179] hover:bg-white/60',
-                )}
-              >
-                {m === 'entrar' ? 'Entrar' : 'Criar conta'}
-              </button>
-            ))}
+      {/* ── Formulário (direita; centralizado verticalmente em telas largas) ── */}
+      <div className="flex flex-1 items-center justify-center px-4 py-8 lg:h-dvh lg:overflow-y-auto lg:px-10">
+        <div className="w-full max-w-md">
+          {/* No mobile: logo em cima do card, dentro de uma área clara */}
+          <div className="mb-5 flex justify-center lg:hidden">
+            <div className="rounded-xl border border-[#d3dfeb] bg-white p-3 shadow-[0_1px_4px_rgba(20,80,150,0.12)]">
+              <img
+                src={logoPlanner}
+                alt="Planner Construtora — Engenharia"
+                className="h-10 w-auto"
+                width={512}
+                height={170}
+              />
+            </div>
           </div>
 
-          <form noValidate onSubmit={aoEnviar} className="space-y-4">
-            {modo === 'cadastrar' && (
-              <div className="space-y-2">
-                <Label htmlFor={idNome}>Nome completo</Label>
-                <Input
-                  id={idNome}
-                  name="nome"
-                  autoComplete="name"
-                  enterKeyHint="next"
-                  required
-                  value={campos.nome}
-                  onChange={(e) => definir('nome', e.target.value)}
-                  aria-invalid={!!erros.nome}
-                />
-                {erros.nome && <p className="text-sm font-medium text-destructive">{erros.nome}</p>}
-              </div>
-            )}
+          <div className="rounded-[13px] border border-[#d3dfeb] bg-white p-6 shadow-[0_8px_30px_rgba(20,80,150,0.14)] sm:p-8">
+            {alternancia}
+            {formulario}
+          </div>
 
-            <div className="space-y-2">
-              <Label htmlFor={idEmail}>E-mail</Label>
-              {modo === 'cadastrar' && (
-                <p id={`${idEmail}-descricao`} className="text-sm text-muted-foreground">
-                  Somente e-mails <b>@{DOMINIO}</b> são aceitos.
-                </p>
-              )}
-              <Input
-                id={idEmail}
-                name="email"
-                type="email"
-                autoComplete="username"
-                spellCheck={false}
-                enterKeyHint="next"
-                aria-describedby={modo === 'cadastrar' ? `${idEmail}-descricao` : undefined}
-                placeholder="nome@construtoraplanner.com.br"
-                value={campos.email}
-                onChange={(e) => definir('email', e.target.value)}
-                aria-invalid={!!erros.email}
-              />
-              {erros.email && <p className="text-sm font-medium text-destructive">{erros.email}</p>}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={idSenha}>Senha</Label>
-              {modo === 'cadastrar' && (
-                <p id={`${idSenha}-descricao`} className="text-sm text-muted-foreground">
-                  Mínimo de 8 caracteres.
-                </p>
-              )}
-              <div className="relative">
-                <Input
-                  id={idSenha}
-                  name="senha"
-                  type={verSenha ? 'text' : 'password'}
-                  autoComplete={modo === 'cadastrar' ? 'new-password' : 'current-password'}
-                  enterKeyHint="go"
-                  required
-                  aria-describedby={modo === 'cadastrar' ? `${idSenha}-descricao` : undefined}
-                  className="pr-10"
-                  value={campos.senha}
-                  onChange={(e) => definir('senha', e.target.value)}
-                  aria-invalid={!!erros.senha}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-0 top-0"
-                  aria-label={verSenha ? 'Ocultar senha' : 'Mostrar senha'}
-                  aria-pressed={verSenha}
-                  onClick={() => setVerSenha((v) => !v)}
-                >
-                  {verSenha ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                </Button>
-              </div>
-              {erros.senha && <p className="text-sm font-medium text-destructive">{erros.senha}</p>}
-            </div>
-
-            <Button type="submit" aria-disabled={enviando} className="w-full font-bold">
-              {enviando && <Loader2 className="animate-spin" aria-hidden="true" />}
-              {enviando
-                ? modo === 'cadastrar'
-                  ? 'Criando conta…'
-                  : 'Entrando…'
-                : modo === 'cadastrar'
-                  ? 'Criar conta'
-                  : 'Entrar'}
-            </Button>
-          </form>
+          <p className="mt-4 text-center text-[11px] text-[#6b7f94]">
+            Acesso exclusivo para colaboradores da Construtora Planner Engenharia.
+          </p>
         </div>
-
-        <p className="mt-4 text-center text-[11px] text-[#6b7f94]">
-          Acesso exclusivo para colaboradores da Construtora Planner Engenharia.
-        </p>
       </div>
     </div>
   )
