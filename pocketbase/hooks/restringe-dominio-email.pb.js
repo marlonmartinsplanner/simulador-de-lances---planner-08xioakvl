@@ -47,6 +47,7 @@ onRecordCreateRequest((e) => {
       },
     )
   }
+  // Caminho de sucesso: e.next() único, no final, depois da checagem de domínio.
   try {
     e.next()
     console.log('[cadastro-users] e.next() ok para: ' + String(email))
