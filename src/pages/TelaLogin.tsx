@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { ClientResponseError } from 'pocketbase'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 
 import pb from '@/lib/pocketbase/client'
+import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -81,8 +83,15 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       const auth = await pb.collection('users').authWithPassword(v.email, v.senha)
       const u = auth.record
       onEntrou({ id: u.id, nome: String(u.get('name') || u.email.split('@')[0]), email: u.email })
-    } catch {
-      toast.error('E-mail ou senha incorretos.')
+    } catch (err) {
+      // Sem erro de rede (sem resposta do servidor), avisa que o acesso falhou
+      // por conexão — não é "senha incorreta".
+      const semResposta = err instanceof ClientResponseError && err.status === 0
+      toast.error(
+        semResposta
+          ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
+          : 'E-mail ou senha incorretos.',
+      )
     }
   }
 
@@ -105,15 +114,15 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       const r = auth.record
       onEntrou({ id: r.id, nome: String(r.get('name') || r.email.split('@')[0]), email: r.email })
     } catch (err) {
-      const msg =
-        err && typeof err === 'object' && 'response' in err
-          ? ((err as { response?: { message?: string } }).response?.message ?? '')
-          : ''
-      if (msg && msg.indexOf('domínio') !== -1) {
-        cadastrar.setError('email', { message: msg })
-      } else {
-        toast.error('Não foi possível criar a conta. Verifique os dados e tente novamente.')
+      // Mostra o erro REAL do servidor: a mensagem do campo (ex. domínio,
+      // e-mail já cadastrado, senha curta) vai no próprio campo; as demais
+      // (regra de coleção, servidor) vão no toast, nunca falham em silêncio.
+      const errosDeCampo = extractFieldErrors(err)
+      if (errosDeCampo.email) {
+        cadastrar.setError('email', { message: errosDeCampo.email }, { shouldFocus: true })
+        return
       }
+      toast.error(getErrorMessage(err) || 'Não foi possível criar a conta. Tente novamente.')
     }
   }
 

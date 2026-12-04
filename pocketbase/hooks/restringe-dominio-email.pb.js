@@ -3,9 +3,19 @@
  * Vale também para alteração de e-mail pelo próprio usuário (onRecordUpdateRequest),
  * para ninguém trocar o e-mail por um de outro domínio depois de criada a conta.
  *
+ * IMPORTANTE: o caminho de SUCESSO precisa terminar chamando e.next() — se o
+ * handler termina sem e.next(), o PocketBase pula a gravação e NUNCA escreve a
+ * resposta, e o cliente fica pendurado até o timeout. A rejeição lança um
+ * ApiError com validationData, que aborta a corrente e anexa a mensagem ao
+ * campo "email" do erro de validação.
+ *
  * O PocketBase valida o formato do e-mail; aqui validamos o DOMÍNIO, que nenhuma
- * regra de coleção cobre. A mensagem volta no campo "email" do erro de validação.
+ * regra de coleção cobre. Toda a lógica fica inline no callback: o JSVM executa
+ * os callbacks em pool separado e top-level functions/vars dão ReferenceError.
  */
+
+// Cadastro: só o domínio Planner; conta recém-criada já entra verificada
+// (sem e-mail de confirmação — decisão do dono do app, domínio já fechado).
 onRecordCreateRequest((e) => {
   var email = ''
   try {
@@ -16,10 +26,11 @@ onRecordCreateRequest((e) => {
   var partes = String(email).trim().toLowerCase().split('@')
   var dominio = partes.length === 2 ? partes[1] : ''
   if (dominio === 'construtoraplanner.com.br') {
+    e.record.setVerified(true)
     e.next()
     return
   }
-  return e.error(
+  throw new ApiError(
     400,
     'Somente e-mails com o domínio @construtoraplanner.com.br podem se cadastrar.',
     {
@@ -31,6 +42,7 @@ onRecordCreateRequest((e) => {
   )
 }, 'users')
 
+// Troca de e-mail depois: continua só dentro do domínio Planner.
 onRecordUpdateRequest((e) => {
   var email = ''
   try {
@@ -44,7 +56,7 @@ onRecordUpdateRequest((e) => {
     e.next()
     return
   }
-  return e.error(
+  throw new ApiError(
     400,
     'Somente e-mails com o domínio @construtoraplanner.com.br podem se cadastrar.',
     {
