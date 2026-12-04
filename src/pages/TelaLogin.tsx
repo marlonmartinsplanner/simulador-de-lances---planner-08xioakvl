@@ -56,7 +56,7 @@ const CAMPOS_VAZIOS: Campos = { nome: '', email: '', senha: '' }
  * quando um login cai porque a conta ainda não está confirmada). Guarda o
  * e-mail para o botão "Reenviar e-mail de confirmação".
  */
-type Tela = { tipo: 'formulario' } | { tipo: 'confirmar'; email: string }
+type Tela = { tipo: 'formulario' } | { tipo: 'confirmar'; email: string; contaExistente?: boolean }
 
 /**
  * Tela de login/cadastro exibida antes do simulador. Estilo institucional Planner:
@@ -146,11 +146,21 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
           password: dados.senha,
           passwordConfirm: dados.senha,
         })
-        // Conta criada e NÃO verificada: o PocketBase já disparou o e-mail de
-        // confirmação no create. Mostra a tela "Confirme seu e-mail" — sem logar.
+        // Conta criada e NÃO verificada. O PocketBase NÃO envia e-mail de
+        // confirmação no create — o envio só acontece no endpoint público
+        // request-verification (fonte: docs PocketBase, record_auth_verification_request.go).
+        // Disparamos aqui para o e-mail chegar sem o usuário precisar clicar
+        // em "Reenviar". Mostra a tela "Confirme seu e-mail" — sem logar.
+        try {
+          await pb.collection('users').requestVerification(dados.email)
+        } catch {
+          // Falha no envio não invalida a conta criada: a tela "Confirme seu
+          // e-mail" continua com o botão de reenvio para tentar de novo.
+        }
         setTela({ tipo: 'confirmar', email: dados.email })
         return
       }
+
       const auth = await pb.collection('users').authWithPassword(dados.email, base.senha)
       const r = auth.record
       onEntrou({
@@ -163,6 +173,22 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       // e-mail já cadastrado, senha curta) vai no próprio campo; as demais
       // (regra de coleção, servidor, conexão) vão no toast, nunca falham em silêncio.
       const errosDeCampo = extractFieldErrors(err)
+
+      // E-mail JÁ CADASTRADO (PocketBase: unique no campo email → detalhe
+      // "value must be unique"). Mensagem própria em português — o texto cru
+      // em inglês parecia "validação quebrada" e confundiu o usuário. A conta
+      // existente pode já estar verificada (ex.: criada pelo administrador),
+      // então o caminho certo é a aba Entrar; se ela AINDA não confirmou o
+      // e-mail, oferecemos o reenvio da confirmação na própria mensagem.
+      if (ehCadastro && errosDeCampo.email && /unique/i.test(errosDeCampo.email)) {
+        setErros({
+          email:
+            'Este e-mail já está cadastrado. Se for você, use a aba Entrar para acessar — se não lembra a senha, peça ao administrador.',
+        })
+        setTela({ tipo: 'confirmar', email: dados.email, contaExistente: true })
+        return
+      }
+
       if (ehCadastro && errosDeCampo.email) {
         setErros({ email: errosDeCampo.email })
         return
@@ -211,31 +237,43 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
                 <MailCheck className="h-7 w-7 text-[#1860a8]" />
               </div>
               <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
-                Confirme seu e-mail
+                {tela.contaExistente ? 'Conta já existente' : 'Confirme seu e-mail'}
               </h1>
-              <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
-                Enviamos um link de confirmação para{' '}
-                <b className="break-all text-[#0d3563]">{tela.email}</b>. Abra o e-mail e clique em{' '}
-                <b>Confirmar e-mail</b> para ativar seu acesso — depois disso, volte aqui e faça
-                login normalmente.
-              </p>
-              <p className="mt-2 text-[12.5px] text-[#6b7f94]">
-                Não recebeu? Confira também a caixa de spam.
-              </p>
+              {tela.contaExistente ? (
+                <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
+                  O e-mail <b className="break-all text-[#0d3563]">{tela.email}</b> já tem uma conta
+                  aqui — <b>não criamos outra</b>. Se for você, volte e use a aba <b>Entrar</b> com
+                  a sua senha; se não lembra a senha, peça ao administrador.
+                </p>
+              ) : (
+                <>
+                  <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
+                    Enviamos um link de confirmação para{' '}
+                    <b className="break-all text-[#0d3563]">{tela.email}</b>. Abra o e-mail e clique
+                    em <b>Confirmar e-mail</b> para ativar seu acesso — depois disso, volte aqui e
+                    faça login normalmente.
+                  </p>
+                  <p className="mt-2 text-[12.5px] text-[#6b7f94]">
+                    Não recebeu? Confira também a caixa de spam.
+                  </p>
+                </>
+              )}
 
               <div className="mt-6 space-y-3">
-                <Button
-                  type="button"
-                  aria-disabled={reenviando}
-                  onClick={() => reenviarConfirmacao(tela.email)}
-                  className="w-full font-bold text-white"
-                  style={{
-                    background: 'linear-gradient(135deg, #0d3563 0%, #1860a8 62%, #14508c 100%)',
-                  }}
-                >
-                  {reenviando && <Loader2 className="animate-spin" aria-hidden="true" />}
-                  {reenviando ? 'Reenviando…' : 'Reenviar e-mail de confirmação'}
-                </Button>
+                {!tela.contaExistente && (
+                  <Button
+                    type="button"
+                    aria-disabled={reenviando}
+                    onClick={() => reenviarConfirmacao(tela.email)}
+                    className="w-full font-bold text-white"
+                    style={{
+                      background: 'linear-gradient(135deg, #0d3563 0%, #1860a8 62%, #14508c 100%)',
+                    }}
+                  >
+                    {reenviando && <Loader2 className="animate-spin" aria-hidden="true" />}
+                    {reenviando ? 'Reenviando…' : 'Reenviar e-mail de confirmação'}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -245,7 +283,7 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
                   }}
                   className="w-full font-bold"
                 >
-                  Voltar para o login
+                  {tela.contaExistente ? 'Ir para o login' : 'Voltar para o login'}
                 </Button>
               </div>
             </div>
