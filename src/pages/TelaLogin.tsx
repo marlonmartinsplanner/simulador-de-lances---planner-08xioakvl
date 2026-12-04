@@ -138,6 +138,14 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
     ev.preventDefault()
     if (enviando) return
 
+    // v0.0.45: limpa SEMPRE o erro antigo antes de uma nova tentativa. Sem
+    // isto, o toast de "senha incorreta" de uma tentativa anterior ficava
+    // visível (~5s) enquanto o login 200 seguinte abria o simulador — o
+    // usuário lia "E-mail ou senha incorretos." DEPOIS de entrar com
+    // credenciais certas (os logs mostram tentativas em rajada de 3 em 12s).
+    // dismiss() mata também toasts antigos de outros handlers.
+    toast.dismiss()
+
     const ehCadastro = modo === 'cadastrar'
     const base = { email: campos.email.trim(), senha: campos.senha }
     const parsed = ehCadastro
@@ -180,13 +188,38 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       }
 
       const auth = await pb.collection('users').authWithPassword(dados.email, base.senha)
-      const r = auth.record
-      onEntrou({
-        id: r.id,
-        nome: String(r.get('name') || r.email.split('@')[0]),
-        email: r.email,
-      })
+      // v0.0.45: a partir daqui o LOGIN JÁ FOI 200 — o token está no authStore
+      // (o SDK grava antes de resolver a promessa). Qualquer exceção abaixo é
+      // LOCAL (leitura do record, render) e tem catch PRÓPRIO: JAMAIS pode cair
+      // no catch de credencial e virar "E-mail ou senha incorretos." — era
+      // exatamente isso que o catch único fazia: um erro pós-sucesso exibia a
+      // mensagem de senha errada e fazia um login 200 parecer falha de senha.
+      try {
+        const r = auth?.record
+        if (!r || !r.id) {
+          // Sem record no 200: sessão existe (authStore válido), entra assim mesmo.
+          onEntrou({ id: '', nome: '', email: dados.email })
+          return
+        }
+        const nome = String(
+          r.get ? r.get('name') || '' : (r as unknown as Record<string, unknown>)['name'] || '',
+        )
+        onEntrou({
+          id: r.id,
+          nome: nome || r.email?.split('@')[0] || dados.email.split('@')[0] || 'Usuário',
+          email: r.email || dados.email,
+        })
+      } catch (erroPosLogin) {
+        console.error('[login] erro LOCAL após login 200:', erroPosLogin)
+        // A sessão está válida: entra com o e-mail digitado (o record pode ter
+        // vindo em forma inesperada, mas o token está no authStore).
+        onEntrou({ id: '', nome: '', email: dados.email })
+      }
+      return
     } catch (err) {
+      // FALHA DE LOGIN REAL (a promessa do authWithPassword rejeitou): o
+      // servidor recusou (4xx) ou a rede caiu. Nada do bloco de SUCESSO passa
+      // por aqui — ver comentário v0.0.45 acima.
       // Mostra o erro REAL do servidor: a mensagem do campo (ex. domínio,
       // e-mail já cadastrado, senha curta) vai no próprio campo; as demais
       // (regra de coleção, servidor, conexão) vão no toast, nunca falham em silêncio.

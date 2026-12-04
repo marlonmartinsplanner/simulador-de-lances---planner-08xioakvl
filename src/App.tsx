@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { ClientResponseError } from 'pocketbase'
+import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -25,6 +26,11 @@ const App = () => {
 
   useEffect(() => {
     const restaurar = async () => {
+      // Sessão expirada → login silencioso: matamos QUALQUER toast antigo que
+      // possa ter ficado de uma sessão anterior (nenhuma mensagem pode sobreviver
+      // à troca de tela — nem de conexão, nem de "senha incorreta").
+      toast.dismiss()
+
       if (pb.authStore.isValid) {
         try {
           // Confere se o token ainda vale no servidor (pode ter expirado).
