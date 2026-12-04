@@ -10,6 +10,7 @@ import Layout from './components/Layout'
 import SimuladorPage from './pages/Simulador'
 import TelaLogin, { type UsuarioPlanner } from './pages/TelaLogin'
 import VerificarEmail from './pages/VerificarEmail'
+import RedefinirSenha from './pages/RedefinirSenha'
 import pb from '@/lib/pocketbase/client'
 
 // ONLY IMPORT AND RENDER WORKING PAGES, NEVER ADD PLACEHOLDER COMPONENTS OR PAGES IN THIS FILE
@@ -72,6 +73,8 @@ const App = () => {
           </Route>
           {/* Link do e-mail de confirmação do PocketBase (?token=...) */}
           <Route path="/verify-email" element={<VerificarEmail />} />
+          {/* Link do e-mail de redefinição de senha do PocketBase (?token=...) */}
+          <Route path="/reset-password" element={<RedefinirSenha />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </TooltipProvider>

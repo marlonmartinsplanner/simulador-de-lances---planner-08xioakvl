@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
+import { BotaoEsqueciSenha } from '@/components/auth/BotaoEsqueciSenha'
 
 const DOMINIO = 'construtoraplanner.com.br'
 
@@ -427,6 +428,11 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
           </Button>
         </div>
         {erros.senha && <p className="text-sm font-medium text-destructive">{erros.senha}</p>}
+        {modo === 'entrar' && (
+          <div className="flex justify-end">
+            <BotaoEsqueciSenha email={campos.email} />
+          </div>
+        )}
       </div>
 
       <Button
