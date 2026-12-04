@@ -8,7 +8,7 @@ import pb from '@/lib/pocketbase/client'
 // Imagens institucionais (as MESMAS usadas no topo do simulador em Simulador.tsx).
 import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
 import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
-import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
+import { extractFieldErrors, ehFalhaRede, getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -120,9 +120,15 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
     try {
       await pb.collection('users').requestVerification(email)
       toast.success(`E-mail de confirmação enviado para ${email}. Se não aparecer, confira o spam.`)
-    } catch {
+    } catch (err) {
       // Não revela se o e-mail existe ou não; o usuário tentará de novo.
-      toast.error('Não foi possível reenviar agora. Confira o e-mail digitado e tente novamente.')
+      // Resposta HTTP com status = o SERVIDOR respondeu; aviso de CONEXÃO
+      // apenas para falha de rede de verdade — ver ehFalhaRede().
+      toast.error(
+        ehFalhaRede(err)
+          ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
+          : 'Não foi possível reenviar agora. Confira o e-mail digitado e tente novamente.',
+      )
     } finally {
       setReenviando(false)
     }
@@ -214,27 +220,35 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       }
 
       // Login bloqueado porque a conta ainda não confirmou o e-mail
-      // (onlyVerified=true): erro "Failed to authenticate." (400). Oferece o
-      // reenvio em vez do "E-mail ou senha incorretos", que confundiria.
+      // (onlyVerified=true): erro "Failed to authenticate." (400), o MESMO erro
+      // de uma senha errada. O hook auth-com-verificacao (pb_hooks) devolve
+      // "Account has not confirmed the e-mail." quando a conta existe e está
+      // não verificada — só esse texto abre a tela "Confirme seu e-mail".
+      // Sem esse texto (ex.: "Failed to authenticate." = senha errada), cai no
+      // "E-mail ou senha incorretos." abaixo — JAMAIS no aviso de conexão,
+      // pois o servidor RESPONDEU 400.
       const naoConfirmada =
-        !ehCadastro &&
-        err instanceof ClientResponseError &&
-        err.status === 400 &&
-        !errosDeCampo.email &&
-        /authenticate|verified/i.test(err.message || '')
+        !ehCadastro && !errosDeCampo.email && /confirmed the e-mail/i.test(getErrorMessage(err))
 
       if (naoConfirmada) {
         setTela({ tipo: 'confirmar', email: base.email })
         return
       }
 
-      const semResposta = err instanceof ClientResponseError && err.status === 0
+      // Resposta HTTP com status (400/401/429/500…) = o SERVIDOR respondeu:
+      // mensagem específica do caso, NUNCA o aviso de falha de conexão.
+      // Aviso de conexão só para falha de rede de verdade (status 0 / fetch
+      // rejeitado / timeout) — ver ehFalhaRede() em lib/pocketbase/errors.
+      if (ehFalhaRede(err)) {
+        toast.error(
+          'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.',
+        )
+        return
+      }
       toast.error(
-        semResposta
-          ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
-          : ehCadastro
-            ? getErrorMessage(err) || 'Não foi possível criar a conta. Tente novamente.'
-            : 'E-mail ou senha incorretos.',
+        ehCadastro
+          ? getErrorMessage(err) || 'Não foi possível criar a conta. Tente novamente.'
+          : 'E-mail ou senha incorretos.',
       )
     } finally {
       setEnviando(false)

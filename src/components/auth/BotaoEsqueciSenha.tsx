@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 
 import pb from '@/lib/pocketbase/client'
+import { ehFalhaRede } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 
 /**
@@ -26,8 +27,15 @@ export function BotaoEsqueciSenha({ email }: { email: string }) {
       toast.success(
         `Se o e-mail ${alvo} estiver cadastrado, enviamos um link para redefinir a senha. Confira também o spam.`,
       )
-    } catch {
-      toast.error('Não foi possível enviar o link agora. Tente novamente em instantes.')
+    } catch (err) {
+      // Resposta HTTP com status = o SERVIDOR respondeu (a mensagem é a mesma
+      // para e-mail existente ou não, por design do PocketBase). O aviso de
+      // CONEXÃO só aparece em falha de rede de verdade — ver ehFalhaRede().
+      toast.error(
+        ehFalhaRede(err)
+          ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
+          : 'Não foi possível enviar o link agora. Tente novamente em instantes.',
+      )
     } finally {
       setEnviando(false)
     }
