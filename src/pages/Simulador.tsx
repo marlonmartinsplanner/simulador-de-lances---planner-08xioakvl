@@ -53,8 +53,6 @@ export default function SimuladorPage({
       tipo: 'planner.usuario',
       nome: usuario.nome,
       email: usuario.email,
-      token: pb.authStore.token,
-      apiUrl: import.meta.env.VITE_POCKETBASE_URL || pb.baseUrl,
     }
     frame.current.contentWindow.postMessage(payload, window.location.origin)
   }
@@ -64,32 +62,13 @@ export default function SimuladorPage({
   }, [usuario])
 
   // O iframe responde: pede a identidade (planner.pedidoUsuario) quando perde
-  // o postMessage original, e pede recarga (planner.pedidoRecarga) depois de
-  // abrir uma licitação da nuvem — regravamos o HTML para o load() reler o
-  // localStorage atualizado. O carregou.current volta a false só nesse pedido.
+  // o postMessage original (ex.: hot reload do dev server). Reenviamos.
   useEffect(() => {
     function onMsg(ev: MessageEvent) {
       if (ev.origin !== window.location.origin) return
       const d = ev.data as { tipo?: string } | null
       if (!d || typeof d.tipo !== 'string') return
       if (d.tipo === 'planner.pedidoUsuario') {
-        enviarUsuario()
-      } else if (d.tipo === 'planner.pedidoRecarga') {
-        carregou.current = false
-        const doc = frame.current?.contentDocument
-        if (!doc) return
-        const substituido = htmlBruto
-          .replace(
-            /:root\{--bg:url\("data:image\/webp;base64,[^"]+"\)/,
-            `:root{--bg:url("${bannerPlanner}")`,
-          )
-          .replace(
-            /(<img class="brand"[^>]*src=")data:image\/webp;base64,[^"]*(")/,
-            `$1${logoPlanner}$2`,
-          )
-        doc.open()
-        doc.write(substituido)
-        doc.close()
         enviarUsuario()
       }
     }
