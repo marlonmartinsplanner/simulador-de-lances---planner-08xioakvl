@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 // O aplicativo original (fonte da verdade) é um HTML único e autocontido.
 // Carregamos o arquivo INTEIRO (via import ?raw do Vite) dentro de um iframe
 // mesmo domínio: localStorage, pdf.js por CDN, exportações e impressão
 // funcionam exatamente como no original. As imagens institucionais
 // (banner e logo) enviadas pelo usuário entram por cima dos base64 embutidos.
-import htmlBruto from '@/assets/simulador-lances-planner-v3-9c8dd.html?raw'
+import pb from '@/lib/pocketbase/client'
+import htmlBruto from '@/assets/simulador-lances-planner-792d1.html?raw'
 import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
 import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
@@ -17,11 +18,14 @@ export default function SimuladorPage({
   onSair: () => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
-  const [pronto, setPronto] = useState(false)
+  // Guarda de carregamento único: o HTML é escrito no iframe UMA vez
+  // (useRef em vez de estado — estado aqui causava repetição infinita).
+  const carregou = useRef(false)
 
   useEffect(() => {
+    if (carregou.current) return
     const doc = frame.current?.contentDocument
-    if (!doc || pronto) return
+    if (!doc) return
     // Substitui as imagens institucionais embutidas (base64) pelas anexadas:
     // --bg é a variável usada pelo banner do cabeçalho; .brand é o logo.
     const substituido = htmlBruto
@@ -33,24 +37,11 @@ export default function SimuladorPage({
         /(<img class="brand"[^>]*src=")data:image\/webp;base64,[^"]*(")/,
         `$1${logoPlanner}$2`,
       )
+    carregou.current = true
     doc.open()
     doc.write(substituido)
     doc.close()
-    setPronto(true)
-  }, [pronto])
-
-  // Identidade do usuário logado para o simulador (aba Auditoria: campo "Quem").
-  // Vai por postMessage quando o iframe termina de carregar e sempre que o
-  // usuário logado muda (ex.: troca de conta).
-  useEffect(() => {
-    if (!pronto || !frame.current?.contentWindow) return
-    const payload = {
-      tipo: 'planner.usuario',
-      nome: usuario.nome,
-      email: usuario.email,
-    }
-    frame.current.contentWindow.postMessage(payload, window.location.origin)
-  }, [pronto, usuario])
+  }, [])
 
   return (
     <div className="fixed inset-0 flex flex-col" style={{ height: '100dvh' }}>

@@ -1,0 +1,240 @@
+import { useId, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ClientResponseError } from 'pocketbase'
+import { z } from 'zod'
+import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
+
+import pb from '@/lib/pocketbase/client'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { PainelVisual } from './TelaLogin'
+
+type Estado = 'formulario' | 'salvando' | 'sucesso' | 'erro'
+type Erros = Partial<Record<'senha' | 'confirmacao', string>>
+
+/**
+ * Distingue, no erro do confirm-password-reset, o que o USUÁRIO pode corrigir
+ * na própria tela (senha curta, senhas diferentes — o servidor responde 400
+ * com detalhes por campo) de um link inválido/expirado/usado. Sem isso, uma
+ * senha de 7 caracteres exibia "link inválido" e o usuário pedia um novo
+ * e-mail para sempre — nunca concluindo a redefinição.
+ */
+function errosDoServidor(error: unknown): Erros | null {
+  if (!(error instanceof ClientResponseError) || error.status === 0) return null
+  const data = error.response?.data
+  const novos: Erros = {}
+  if (data && typeof data === 'object') {
+    for (const campo of ['password', 'passwordConfirm'] as const) {
+      const detalhe = (data as Record<string, { message?: unknown }>)[campo]
+      if (detalhe && typeof detalhe.message === 'string') {
+        novos[campo === 'password' ? 'senha' : 'confirmacao'] = detalhe.message
+      }
+    }
+  }
+  // Com mensagem de campo aproveitável, devolve para exibir no próprio campo;
+  // sem nenhuma (token expirado/usado, resposta genérica), é "link ruim".
+  return Object.keys(novos).length > 0 ? novos : null
+}
+
+const schema = z
+  .object({
+    senha: z.string().min(8, 'A senha deve ter no mínimo 8 caracteres'),
+    confirmacao: z.string().min(1, 'Repita a nova senha'),
+  })
+  .refine((d) => d.senha === d.confirmacao, {
+    message: 'As senhas não conferem',
+    path: ['confirmacao'],
+  })
+
+/**
+ * Tela de nova senha, na rota /reset-password?token=...
+ * O link do e-mail de redefinição do PocketBase cai aqui: lê o token da URL e
+ * grava a nova senha (confirmPasswordReset). Sem token, mostra o erro direto.
+ */
+export default function RedefinirSenha() {
+  const navigate = useNavigate()
+  const [token] = useState(() => new URLSearchParams(window.location.search).get('token') ?? '')
+  const [estado, setEstado] = useState<Estado>(() => (token ? 'formulario' : 'erro'))
+  const [senha, setSenha] = useState('')
+  const [confirmacao, setConfirmacao] = useState('')
+  const [erros, setErros] = useState<Erros>({})
+
+  const idSenha = useId()
+  const idConfirmacao = useId()
+
+  async function aoEnviar(ev: React.FormEvent) {
+    ev.preventDefault()
+    if (estado === 'salvando') return
+
+    const parsed = schema.safeParse({ senha, confirmacao })
+    if (!parsed.success) {
+      const novos: Erros = {}
+      for (const item of parsed.error.issues) {
+        const campo = item.path[0] as keyof Erros | undefined
+        if (campo && !novos[campo]) novos[campo] = item.message
+      }
+      setErros(novos)
+      return
+    }
+    setErros({})
+    setEstado('salvando')
+    try {
+      await pb.collection('users').confirmPasswordReset(token, senha, confirmacao)
+      setSenha('')
+      setConfirmacao('')
+      setEstado('sucesso')
+    } catch (error) {
+      // Erro que o USUÁRIO pode corrigir na tela (senha curta, senhas
+      // diferentes): mostra no campo e deixa o formulário aberto — o link
+      // continua válido, só a tentativa falhou.
+      const deCampo = errosDoServidor(error)
+      if (deCampo) {
+        setErros(deCampo)
+        setEstado('formulario')
+        return
+      }
+      // Token inválido, expirado ou já usado (o PocketBase responde 400
+      // sem detalhe de campo).
+      setEstado('erro')
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-[#f4f8fc] lg:flex">
+      <PainelVisual />
+
+      <div className="flex flex-1 items-center justify-center px-4 py-8 lg:h-dvh lg:overflow-y-auto lg:px-10">
+        <div className="w-full max-w-md">
+          <div className="rounded-[13px] border border-[#d3dfeb] bg-white p-6 text-center shadow-[0_8px_30px_rgba(20,80,150,0.14)] sm:p-8">
+            {(estado === 'formulario' || estado === 'salvando') && (
+              <form noValidate onSubmit={aoEnviar} className="space-y-4 text-left">
+                <div className="text-center">
+                  <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
+                    Definir nova senha
+                  </h1>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#4a6179]">
+                    Escolha uma nova senha para entrar no Simulador de Lances.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor={idSenha}>Nova senha</Label>
+                  <p id={`${idSenha}-descricao`} className="text-sm text-muted-foreground">
+                    Mínimo de 8 caracteres.
+                  </p>
+                  <Input
+                    id={idSenha}
+                    name="senha"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    aria-describedby={`${idSenha}-descricao`}
+                    aria-invalid={!!erros.senha}
+                    value={senha}
+                    onChange={(e) => setSenha(e.target.value)}
+                  />
+                  {erros.senha && (
+                    <p className="text-sm font-medium text-destructive">{erros.senha}</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor={idConfirmacao}>Repita a nova senha</Label>
+                  <Input
+                    id={idConfirmacao}
+                    name="confirmacao"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    aria-invalid={!!erros.confirmacao}
+                    value={confirmacao}
+                    onChange={(e) => setConfirmacao(e.target.value)}
+                  />
+                  {erros.confirmacao && (
+                    <p className="text-sm font-medium text-destructive">{erros.confirmacao}</p>
+                  )}
+                </div>
+
+                <Button
+                  type="submit"
+                  aria-disabled={estado === 'salvando'}
+                  className="w-full font-bold text-white"
+                  style={{
+                    background: 'linear-gradient(135deg, #0d3563 0%, #1860a8 62%, #14508c 100%)',
+                  }}
+                >
+                  {estado === 'salvando' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                  {estado === 'salvando' ? 'Salvando…' : 'Salvar nova senha'}
+                </Button>
+              </form>
+            )}
+
+            {estado === 'sucesso' && (
+              <div role="status" aria-live="polite">
+                <div
+                  aria-hidden="true"
+                  className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full"
+                  style={{ background: 'rgba(24,96,168,0.10)' }}
+                >
+                  <CheckCircle2 className="h-7 w-7 text-[#1860a8]" />
+                </div>
+                <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
+                  Senha redefinida ✔
+                </h1>
+                <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
+                  Sua nova senha já está valendo. Volte ao login e entre com ela.
+                </p>
+                <div className="mt-6">
+                  <Button
+                    type="button"
+                    onClick={() => navigate('/')}
+                    className="w-full font-bold text-white"
+                    style={{
+                      background: 'linear-gradient(135deg, #0d3563 0%, #1860a8 62%, #14508c 100%)',
+                    }}
+                  >
+                    Ir para o login
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {estado === 'erro' && (
+              <div role="status" aria-live="polite">
+                <div
+                  aria-hidden="true"
+                  className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full"
+                  style={{ background: 'rgba(190,30,45,0.08)' }}
+                >
+                  <XCircle className="h-7 w-7 text-[#be1e2d]" />
+                </div>
+                <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
+                  Não foi possível redefinir a senha
+                </h1>
+                <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
+                  Este link é inválido, expirou ou já foi usado. Volte ao login e use “Esqueci minha
+                  senha” para receber um novo link.
+                </p>
+                <div className="mt-6">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigate('/')}
+                    className="w-full font-bold"
+                  >
+                    Voltar ao login
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <p className="mt-4 text-center text-[11px] text-[#6b7f94]">
+            Acesso exclusivo para colaboradores da Construtora Planner Engenharia.
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -8,11 +8,12 @@ import pb from '@/lib/pocketbase/client'
 // Imagens institucionais (as MESMAS usadas no topo do simulador em Simulador.tsx).
 import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
 import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
-import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
+import { extractFieldErrors, ehFalhaRede, getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
+import { BotaoEsqueciSenha } from '@/components/auth/BotaoEsqueciSenha'
 
 const DOMINIO = 'construtoraplanner.com.br'
 
@@ -119,9 +120,15 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
     try {
       await pb.collection('users').requestVerification(email)
       toast.success(`E-mail de confirmação enviado para ${email}. Se não aparecer, confira o spam.`)
-    } catch {
+    } catch (err) {
       // Não revela se o e-mail existe ou não; o usuário tentará de novo.
-      toast.error('Não foi possível reenviar agora. Confira o e-mail digitado e tente novamente.')
+      // Resposta HTTP com status = o SERVIDOR respondeu; aviso de CONEXÃO
+      // apenas para falha de rede de verdade — ver ehFalhaRede().
+      toast.error(
+        ehFalhaRede(err)
+          ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
+          : 'Não foi possível reenviar agora. Confira o e-mail digitado e tente novamente.',
+      )
     } finally {
       setReenviando(false)
     }
@@ -130,6 +137,14 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
   async function aoEnviar(ev: React.FormEvent) {
     ev.preventDefault()
     if (enviando) return
+
+    // v0.0.45: limpa SEMPRE o erro antigo antes de uma nova tentativa. Sem
+    // isto, o toast de "senha incorreta" de uma tentativa anterior ficava
+    // visível (~5s) enquanto o login 200 seguinte abria o simulador — o
+    // usuário lia "E-mail ou senha incorretos." DEPOIS de entrar com
+    // credenciais certas (os logs mostram tentativas em rajada de 3 em 12s).
+    // dismiss() mata também toasts antigos de outros handlers.
+    toast.dismiss()
 
     const ehCadastro = modo === 'cadastrar'
     const base = { email: campos.email.trim(), senha: campos.senha }
@@ -173,13 +188,38 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       }
 
       const auth = await pb.collection('users').authWithPassword(dados.email, base.senha)
-      const r = auth.record
-      onEntrou({
-        id: r.id,
-        nome: String(r.get('name') || r.email.split('@')[0]),
-        email: r.email,
-      })
+      // v0.0.45: a partir daqui o LOGIN JÁ FOI 200 — o token está no authStore
+      // (o SDK grava antes de resolver a promessa). Qualquer exceção abaixo é
+      // LOCAL (leitura do record, render) e tem catch PRÓPRIO: JAMAIS pode cair
+      // no catch de credencial e virar "E-mail ou senha incorretos." — era
+      // exatamente isso que o catch único fazia: um erro pós-sucesso exibia a
+      // mensagem de senha errada e fazia um login 200 parecer falha de senha.
+      try {
+        const r = auth?.record
+        if (!r || !r.id) {
+          // Sem record no 200: sessão existe (authStore válido), entra assim mesmo.
+          onEntrou({ id: '', nome: '', email: dados.email })
+          return
+        }
+        const nome = String(
+          r.get ? r.get('name') || '' : (r as unknown as Record<string, unknown>)['name'] || '',
+        )
+        onEntrou({
+          id: r.id,
+          nome: nome || r.email?.split('@')[0] || dados.email.split('@')[0] || 'Usuário',
+          email: r.email || dados.email,
+        })
+      } catch (erroPosLogin) {
+        console.error('[login] erro LOCAL após login 200:', erroPosLogin)
+        // A sessão está válida: entra com o e-mail digitado (o record pode ter
+        // vindo em forma inesperada, mas o token está no authStore).
+        onEntrou({ id: '', nome: '', email: dados.email })
+      }
+      return
     } catch (err) {
+      // FALHA DE LOGIN REAL (a promessa do authWithPassword rejeitou): o
+      // servidor recusou (4xx) ou a rede caiu. Nada do bloco de SUCESSO passa
+      // por aqui — ver comentário v0.0.45 acima.
       // Mostra o erro REAL do servidor: a mensagem do campo (ex. domínio,
       // e-mail já cadastrado, senha curta) vai no próprio campo; as demais
       // (regra de coleção, servidor, conexão) vão no toast, nunca falham em silêncio.
@@ -213,27 +253,71 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       }
 
       // Login bloqueado porque a conta ainda não confirmou o e-mail
-      // (onlyVerified=true): erro "Failed to authenticate." (400). Oferece o
-      // reenvio em vez do "E-mail ou senha incorretos", que confundiria.
+      // (onlyVerified=true): erro "Failed to authenticate." (400), o MESMO erro
+      // de uma senha errada. O hook auth-com-verificacao (pb_hooks) devolve
+      // "Account has not confirmed the e-mail." quando a conta existe e está
+      // não verificada — só esse texto abre a tela "Confirme seu e-mail".
+      // Sem esse texto (ex.: "Failed to authenticate." = senha errada), cai no
+      // "E-mail ou senha incorretos." abaixo — JAMAIS no aviso de conexão,
+      // pois o servidor RESPONDEU 400.
+      // O texto identificável do hook ("Account has not confirmed the e-mail.")
+      // vive na MENSAGEM BRUTA do erro (error.response.message). O
+      // getErrorMessage() devolve a mensagem do CAMPO (em português, do
+      // validationData) quando ela existe — testar contra ela quebrava a
+      // detecção e mandava o usuário para "E-mail ou senha incorretos." em vez
+      // da tela "Confirme seu e-mail". Também aceitamos o code do campo
+      // (account_not_verified), que é estável entre versões.
+      const mensagemBruta =
+        err instanceof ClientResponseError ? String(err.response?.message ?? '') : ''
+      const dadosBrutos: unknown =
+        err instanceof ClientResponseError ? err.response?.data : undefined
+      const codigoIdentity =
+        dadosBrutos && typeof dadosBrutos === 'object' && 'identity' in dadosBrutos
+          ? String((dadosBrutos as { identity?: { code?: unknown } }).identity?.code ?? '')
+          : ''
       const naoConfirmada =
         !ehCadastro &&
-        err instanceof ClientResponseError &&
-        err.status === 400 &&
         !errosDeCampo.email &&
-        /authenticate|verified/i.test(err.message || '')
+        (/confirmed the e-mail/i.test(mensagemBruta) || codigoIdentity === 'account_not_verified')
+
+      // Conta inexistente para este e-mail — diferente de senha errada. Acontece
+      // quando a conta foi APAGADA no painel (foi o caso do diagnóstico da
+      // v0.0.38: a conta do marlon foi excluída e nenhum login/entra). Mensagem
+      // NEUTRA: o PocketBase não revela existência de conta por design; aqui o
+      // usuário aprende que redefinir senha não vai funcionar, e o caminho certo
+      // é criar a conta de novo (aba "Criar conta").
+      const contaInexistente =
+        !ehCadastro &&
+        !errosDeCampo.email &&
+        mensagemBruta.toLowerCase().includes('não encontramos uma conta para')
 
       if (naoConfirmada) {
         setTela({ tipo: 'confirmar', email: base.email })
         return
       }
 
-      const semResposta = err instanceof ClientResponseError && err.status === 0
+      if (contaInexistente) {
+        setErros({
+          email:
+            'Não encontramos uma conta para este e-mail. Se já teve acesso e não lembra, crie a conta novamente na aba "Criar conta".',
+        })
+        return
+      }
+
+      // Resposta HTTP com status (400/401/429/500…) = o SERVIDOR respondeu:
+      // mensagem específica do caso, NUNCA o aviso de falha de conexão.
+      // Aviso de conexão só para falha de rede de verdade (status 0 / fetch
+      // rejeitado / timeout) — ver ehFalhaRede() em lib/pocketbase/errors.
+      if (ehFalhaRede(err)) {
+        toast.error(
+          'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.',
+        )
+        return
+      }
       toast.error(
-        semResposta
-          ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
-          : ehCadastro
-            ? getErrorMessage(err) || 'Não foi possível criar a conta. Tente novamente.'
-            : 'E-mail ou senha incorretos.',
+        ehCadastro
+          ? getErrorMessage(err) || 'Não foi possível criar a conta. Tente novamente.'
+          : 'E-mail ou senha incorretos.',
       )
     } finally {
       setEnviando(false)
@@ -427,6 +511,11 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
           </Button>
         </div>
         {erros.senha && <p className="text-sm font-medium text-destructive">{erros.senha}</p>}
+        {modo === 'entrar' && (
+          <div className="flex justify-end">
+            <BotaoEsqueciSenha email={campos.email} />
+          </div>
+        )}
       </div>
 
       <Button
@@ -482,8 +571,8 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
   )
 }
 
-/** Painel visual da esquerda (banner + logo + texto institucional), compartilhado pelas duas telas. */
-function PainelVisual() {
+/** Painel visual da esquerda (banner + logo + texto institucional), compartilhado pelas telas de login e de confirmação. */
+export function PainelVisual() {
   return (
     <div
       className="relative flex w-full flex-col justify-between overflow-hidden bg-[#0d3563] lg:h-dvh lg:w-[46%] lg:shrink-0"
