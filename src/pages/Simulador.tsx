@@ -41,40 +41,7 @@ export default function SimuladorPage({
     doc.open()
     doc.write(substituido)
     doc.close()
-    enviarUsuario()
   }, [])
-
-  // Identidade do usuário logado para o simulador (aba Auditoria: campo "Quem").
-  // Vai por postMessage quando o iframe termina de carregar e sempre que o
-  // usuário logado muda (ex.: troca de conta).
-  function enviarUsuario() {
-    if (!carregou.current || !frame.current?.contentWindow) return
-    const payload = {
-      tipo: 'planner.usuario',
-      nome: usuario.nome,
-      email: usuario.email,
-    }
-    frame.current.contentWindow.postMessage(payload, window.location.origin)
-  }
-
-  useEffect(() => {
-    enviarUsuario()
-  }, [usuario])
-
-  // O iframe responde: pede a identidade (planner.pedidoUsuario) quando perde
-  // o postMessage original (ex.: hot reload do dev server). Reenviamos.
-  useEffect(() => {
-    function onMsg(ev: MessageEvent) {
-      if (ev.origin !== window.location.origin) return
-      const d = ev.data as { tipo?: string } | null
-      if (!d || typeof d.tipo !== 'string') return
-      if (d.tipo === 'planner.pedidoUsuario') {
-        enviarUsuario()
-      }
-    }
-    window.addEventListener('message', onMsg)
-    return () => window.removeEventListener('message', onMsg)
-  }, [usuario])
 
   return (
     <div className="fixed inset-0 flex flex-col" style={{ height: '100dvh' }}>
