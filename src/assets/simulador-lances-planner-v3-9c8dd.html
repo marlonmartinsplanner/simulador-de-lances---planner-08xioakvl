@@ -1648,6 +1648,11 @@
             <button class="act ghost sm" id="btnInicioLerLic">Abrir/gerenciar…</button>
           </div>
           <div id="iniLicitacoes" style="margin-top: 10px"></div>
+          <div class="sub" style="margin-top: 16px">
+            <b>Licitações compartilhadas (equipe)</b> — visíveis e atualizadas em tempo real para
+            todos os usuários logados.
+          </div>
+          <div id="compLista" style="margin-top: 8px"></div>
         </div>
       </section>
 
@@ -3279,11 +3284,10 @@
    no mesmo lugar onde o campo manual "Quem" da Auditoria gravava, então o
    log nasce já identificado (e ainda pode ser editado à mão na aba). */
       ;(function () {
-        var OrigemSegura = window.location.ancestorOrigins
-          ? window.location.ancestorOrigins[0]
-          : window.location.origin
         window.addEventListener('message', function (ev) {
-          if (ev.origin !== OrigemSegura) return
+          /* só aceita mensagens da janela que nos hospeda (o React). ancestorOrigins
+             não existe em todos os navegadores, por isso não comparamos a origem */
+          if (ev.source !== window.parent) return
           var d = ev.data
           if (!d || d.tipo !== 'planner.usuario') return
           var nome = String(d.nome || '').trim()
@@ -3503,6 +3507,7 @@
             if (l.id === id) l.snapshot = snapshotLicitacao()
           })
           gravarLics(lics)
+          sincronizarCompartilhada(id)
         }
         function novaLicitacao() {
           var atual = lerLics()
@@ -3521,6 +3526,7 @@
           atual.push(nova)
           gravarLics(atual)
           definirLicitacaoAtiva(nova.id)
+          sincronizarCompartilhada(nova.id)
           /* zera apenas o estado POR LICITAÇÃO (S novo, checklist e cronômetros
              vazios) — histórico e indicadores globais permanecem */
           Object.keys(S).forEach(function (k) {
@@ -6680,16 +6686,161 @@
           })
           if (a.length > 500) a = a.slice(0, 500)
           gravarAud(a)
+          postParent('planner.evento', { evento: a[0] })
           var el = $('audLista')
           if (el) renderAuditoria()
         }
+
+        /* ---------- multicompartilhamento (equipe) ----------
+           O React (src/lib/simulador/compartilhado.ts) fala com o servidor: grava e lê
+           as licitações e a auditoria compartilhadas. Aqui só enviamos eventos pela
+           ponte postMessage e exibimos o que chega. Licitações e abas locais continuam
+           no navegador, como antes. */
+        var COMP_LISTA = []
+        var AUD_REMOTA = null
+        function postParent(tipo, dados) {
+          try {
+            var msg = { tipo: tipo }
+            Object.keys(dados || {}).forEach(function (k) {
+              msg[k] = dados[k]
+            })
+            window.parent.postMessage(msg, '*')
+          } catch (e) {}
+        }
+        function dataBr(iso) {
+          var d = iso ? new Date(iso) : null
+          return d && !isNaN(d.getTime()) ? d.toLocaleDateString('pt-BR') : '—'
+        }
+        /* envia a licitação ativa (ou a criada) para o registro compartilhado */
+        function sincronizarCompartilhada(id) {
+          var alvo = null
+          lerLics().forEach(function (l) {
+            if (l.id === id) alvo = l
+          })
+          if (!alvo) return
+          postParent('planner.licitacao.salvar', {
+            lic: { id: alvo.id, nome: alvo.nome, criadaEm: alvo.criadaEm, snapshot: alvo.snapshot },
+          })
+        }
+        /* abre uma licitação da equipe: traz a versão compartilhada para este navegador */
+        function abrirCompartilhada(id) {
+          var rem = null
+          COMP_LISTA.forEach(function (l) {
+            if (l.id === id) rem = l
+          })
+          if (!rem) return
+          var lics = lerLics()
+          var achou = false
+          lics.forEach(function (l) {
+            if (l.id === id) {
+              l.nome = rem.nome
+              l.snapshot = rem.snapshot
+              achou = true
+            }
+          })
+          if (!achou)
+            lics.push({
+              id: rem.id,
+              nome: rem.nome,
+              criadaEm: rem.criadaEm || new Date().toISOString(),
+              snapshot: rem.snapshot,
+            })
+          gravarLics(lics)
+          if (id === idLicitacaoAtiva()) {
+            if (rem.snapshot) aplicarSnapshotLicitacao(rem.snapshot)
+          } else trocarLicitacao(id)
+          regAud(
+            'Início',
+            'Abriu licitação compartilhada ' + rem.nome,
+            'salva por ' + (rem.criadaPor || '—'),
+          )
+          render()
+          renderLicitacaoUI()
+          renderChecklistAba()
+          renderInicio()
+          irPara('inicio')
+        }
+        /* pede a exclusão para toda a equipe; a lista se atualiza pelo tempo real */
+        function excluirCompartilhada(id) {
+          var rem = null
+          COMP_LISTA.forEach(function (l) {
+            if (l.id === id) rem = l
+          })
+          if (!rem) return
+          if (
+            !confirm(
+              'Excluir a licitação "' +
+                rem.nome +
+                '" para TODA a equipe? Ela some da lista de todos.',
+            )
+          )
+            return
+          postParent('planner.licitacao.excluir', { lic_id: id })
+        }
+        /* card "Licitações compartilhadas (equipe)" na aba Início */
+        function renderCompartilhado() {
+          var el = $('compLista')
+          if (!el) return
+          if (!COMP_LISTA.length) {
+            el.innerHTML =
+              '<div class="alerta a-info">Nenhuma licitação compartilhada ainda. Ao salvar, ela aparece aqui para toda a equipe.</div>'
+            return
+          }
+          el.innerHTML =
+            '<div style="overflow-x:auto"><table style="min-width:620px"><thead><tr>' +
+            '<th>Nome</th><th style="width:120px">Criada em</th><th style="width:240px">Salva por</th>' +
+            '<th style="width:200px">Ações</th></tr></thead><tbody>' +
+            COMP_LISTA.map(function (l) {
+              return (
+                '<tr><td><b>' +
+                esc(l.nome) +
+                '</b></td><td style="white-space:nowrap">' +
+                dataBr(l.criadaEm) +
+                '</td><td>' +
+                esc(l.criadaPor || '—') +
+                (l.criadaPorEmail ? '<br><small>' + esc(l.criadaPorEmail) + '</small>' : '') +
+                '</td><td style="white-space:nowrap">' +
+                '<button class="act ghost sm" data-comp-abrir="' +
+                esc(l.id) +
+                '">Abrir</button> ' +
+                '<button class="act ghost sm" data-comp-excluir="' +
+                esc(l.id) +
+                '" title="Excluir para toda a equipe">Excluir</button>' +
+                '</td></tr>'
+              )
+            }).join('') +
+            '</tbody></table></div>'
+          el.querySelectorAll('button[data-comp-abrir]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              abrirCompartilhada(b.dataset.compAbrir)
+            })
+          })
+          el.querySelectorAll('button[data-comp-excluir]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              excluirCompartilhada(b.dataset.compExcluir)
+            })
+          })
+        }
+        /* recebe do React a lista compartilhada e a auditoria da equipe */
+        window.addEventListener('message', function (ev) {
+          if (ev.source !== window.parent) return
+          var d = ev.data
+          if (!d || typeof d.tipo !== 'string') return
+          if (d.tipo === 'planner.licitacoes.lista') {
+            COMP_LISTA = Array.isArray(d.lics) ? d.lics : []
+            renderCompartilhado()
+          } else if (d.tipo === 'planner.auditoria.lista') {
+            AUD_REMOTA = Array.isArray(d.eventos) ? d.eventos : []
+            renderAuditoria()
+          }
+        })
 
         /* monta a tabela da aba Auditoria (Quando / Quem / Licitação / Local / O quê / Detalhe, decrescente) */
         function renderAuditoria() {
           window.renderAuditoria = renderAuditoria
           var el = $('audLista')
           if (!el) return
-          var log = lerAud()
+          var log = AUD_REMOTA || lerAud()
           if (!log.length) {
             el.innerHTML =
               '<div class="alerta a-info">Nenhum evento registrado ainda. As ações feitas no app (multi-licitação, resultado, NOSSO valor, posição…) aparecem aqui, com a licitação de origem.</div>'
@@ -6714,6 +6865,7 @@
                   '</td>' +
                   '<td>' +
                   esc(ev.quem || '—') +
+                  (ev.email ? '<br><small>' + esc(ev.email) + '</small>' : '') +
                   '</td>' +
                   '<td>' +
                   esc(ev.licitacao || '—') +
@@ -6750,7 +6902,7 @@
           var bx = $('btnAudExport')
           if (bx)
             bx.addEventListener('click', function () {
-              var log = lerAud()
+              var log = AUD_REMOTA || lerAud()
               if (!log.length) {
                 alert('O log de auditoria está vazio — nada para exportar.')
                 return
@@ -6760,7 +6912,10 @@
                 lin.push(
                   [
                     ev.quando || '',
-                    (ev.quem || '').replace(/[;\n\r]/g, ','),
+                    ((ev.quem || '') + (ev.email ? ' <' + ev.email + '>' : '')).replace(
+                      /[;\n\r]/g,
+                      ',',
+                    ),
                     (ev.licitacao || '').replace(/[;\n\r]/g, ','),
                     (ev.local || '').replace(/[;\n\r]/g, ','),
                     (ev.acao || '').replace(/[;\n\r]/g, ','),
@@ -12404,6 +12559,8 @@
         inicioInit()
         acompInit()
         avisoArmazem()
+        renderCompartilhado()
+        postParent('planner.pronto', {})
       })()
     </script>
   </body>

@@ -9,6 +9,7 @@ import htmlBruto from '@/assets/simulador-lances-planner-v3-9c8dd.html?raw'
 import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
 import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
+import { iniciarCompartilhado } from '@/lib/simulador/compartilhado'
 
 export default function SimuladorPage({
   usuario,
@@ -42,6 +43,14 @@ export default function SimuladorPage({
     doc.write(substituido)
     doc.close()
   }, [])
+
+  // Ponte com o servidor compartilhado (licitações da equipe, auditoria e tempo real).
+  useEffect(() => {
+    return iniciarCompartilhado({
+      usuario,
+      janela: () => frame.current?.contentWindow,
+    })
+  }, [usuario])
 
   return (
     <div className="fixed inset-0 flex flex-col" style={{ height: '100dvh' }}>
