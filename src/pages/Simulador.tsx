@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react'
 // funcionam exatamente como no original. As imagens institucionais
 // (banner e logo) enviadas pelo usuário entram por cima dos base64 embutidos.
 import pb from '@/lib/pocketbase/client'
-import htmlBruto from '@/assets/simulador-lances-planner-792d1.html?raw'
+import htmlBruto from '@/assets/simulador-lances-planner-v3-9c8dd.html?raw'
 import bannerPlanner from '@/assets/fundodiagramadaplanner-9461b.png'
 import logoPlanner from '@/assets/construtora-planner-engenharia-2c11f.png'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
