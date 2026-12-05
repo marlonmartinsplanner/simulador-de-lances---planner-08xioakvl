@@ -1077,7 +1077,10 @@
     </header>
 
     <div class="bar" id="bar">
-      <button data-p="edital" class="on">1 · Edital</button>
+      <button data-p="inicio" class="on">Início</button>
+      <button data-p="nova">Nova licitação</button>
+      <button data-p="checklist">Checklist</button>
+      <button data-p="edital">1 · Edital</button>
       <button data-p="param">2 · Parâmetros</button>
       <button data-p="disputa">3 · Disputa</button>
       <button data-p="painel">4 · Painel</button>
@@ -1090,8 +1093,108 @@
     </div>
 
     <main>
+      <!-- ===================== 0. INÍCIO ===================== -->
+      <section class="panel on" id="p-inicio">
+        <div class="card" style="border-top: 4px solid var(--azul)">
+          <h2><span class="n">0</span>Bem-vindo ao Simulador de Lances</h2>
+          <p class="sub">
+            Ponto de partida. Insira uma nova licitação em um passo separado, passe pelo checklist
+            de abertura e só então entre na leitura do edital e na disputa.
+          </p>
+          <div class="row" style="margin-bottom: 6px">
+            <button class="act" id="btnIrNova" style="font-size: 14px; padding: 13px 20px">
+              + Inserir nova licitação
+            </button>
+            <button class="act ghost" id="btnIrChecklist">Checklist de abertura</button>
+            <button class="act ghost" id="btnIrEdital">Ir direto ao edital</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span class="n">1</span>Licitação em andamento</h2>
+          <p class="sub" id="icStatus">—</p>
+          <div class="grid g3">
+            <div class="kpi">
+              <div class="lb">Certame</div>
+              <div class="vl" style="font-size: 15px" id="icCertame">—</div>
+            </div>
+            <div class="kpi">
+              <div class="lb">Órgão</div>
+              <div class="vl" style="font-size: 15px" id="icOrgao">—</div>
+            </div>
+            <div class="kpi">
+              <div class="lb">Sessão</div>
+              <div class="vl" style="font-size: 15px" id="icSessao">—</div>
+            </div>
+            <div class="kpi">
+              <div class="lb">Valor licitado inicial</div>
+              <div class="vl" id="icValor">—</div>
+            </div>
+            <div class="kpi">
+              <div class="lb">Rodadas registradas</div>
+              <div class="vl" id="icRodadas">—</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== NOVA LICITAÇÃO (passo separado) ===================== -->
+      <section class="panel" id="p-nova">
+        <div class="card">
+          <h2><span class="n">1</span>Inserir nova licitação</h2>
+          <p class="sub">
+            Passo separado de cadastro: identifique o certame antes de configurar parâmetros ou
+            registrar lances. Ao salvar, o aplicativo abre o checklist de abertura.
+          </p>
+          <div class="grid g2">
+            <div>
+              <label for="nCertame">Certame (número/ano)</label>
+              <input id="nCertame" placeholder="ex.: PE 014/2026" autocomplete="off" />
+            </div>
+            <div>
+              <label for="nOrgao">Órgão / entidade</label>
+              <input id="nOrgao" placeholder="ex.: Prefeitura de Timóteo" autocomplete="off" />
+            </div>
+            <div>
+              <label for="nSessao">Sessão</label>
+              <input id="nSessao" placeholder="ex.: 1ª sessão pública" autocomplete="off" />
+            </div>
+            <div>
+              <label for="nPlataforma">Plataforma</label>
+              <input id="nPlataforma" placeholder="ex.: Licitar Digital" autocomplete="off" />
+            </div>
+          </div>
+          <div class="row" style="margin-top: 12px">
+            <button class="act" id="btnNovaSalvar">Salvar e abrir o checklist</button>
+            <button class="act ghost" id="btnNovaCancelar">Cancelar</button>
+            <button class="act ghost sm" id="btnNovaLimpar">Começar do zero (zerar sessão)</button>
+          </div>
+          <div class="hint" style="margin-top: 8px">
+            "Começar do zero" zera parâmetros, rodadas e o edital carregado da sessão atual — o
+            histórico arquivado NÃO é apagado.
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== CHECKLIST (antes do início) ===================== -->
+      <section class="panel" id="p-checklist">
+        <div class="card">
+          <h2><span class="n">1</span>Checklist de abertura — antes do início da disputa</h2>
+          <p class="sub">
+            Confira item por item antes de entrar na sessão. A marcação fica guardada
+            automaticamente e é zerada quando você salva uma nova licitação ou usa
+            <b>Começar do zero</b>.
+          </p>
+          <div id="checkProg" class="hint" style="margin-bottom: 10px"></div>
+          <div id="listaChecklist"></div>
+          <div class="row" style="margin-top: 14px">
+            <button class="act" id="btnCheckConcluir">Concluir e ir ao edital</button>
+          </div>
+        </div>
+      </section>
+
       <!-- ===================== 1. EDITAL ===================== -->
-      <section class="panel on" id="p-edital">
+      <section class="panel" id="p-edital">
         <div class="card">
           <h2><span class="n">1</span>Carregar o edital</h2>
           <p class="sub">
@@ -2687,6 +2790,15 @@
             b.classList.add('on')
             $('p-' + b.dataset.p).classList.add('on')
             var alvo = b.dataset.p
+            if (alvo === 'inicio') {
+              renderInicio()
+            }
+            if (alvo === 'nova') {
+              renderNova()
+            }
+            if (alvo === 'checklist') {
+              renderChecklist()
+            }
             if (alvo === 'ind') {
               renderInd()
               renderTx()
@@ -2713,6 +2825,166 @@
         function irPara(p) {
           document.querySelector('#bar button[data-p="' + p + '"]').click()
         }
+
+        /* ---------- 0. INÍCIO / NOVA LICITAÇÃO / CHECKLIST ---------- */
+        var CKC_KEY = 'planner.lances.checklist.v1'
+        var CKC_ITENS = [
+          'Edital baixado e lido por completo',
+          'Termo de Referência analisado',
+          'Orçamento estimado da Administração identificado',
+          'Intervalo mínimo e tipo (R$ ou %) definidos no edital',
+          'Piso interno aprovado pela Diretoria',
+          'Documentação de habilitação conferida e separada',
+          'Planilha de custos conferida',
+          'Plataforma de disputa acessada e testada',
+        ]
+
+        function escText(t) {
+          return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        }
+        function lerCkc() {
+          try {
+            var r = localStorage.getItem(CKC_KEY)
+            return r ? JSON.parse(r) : {}
+          } catch (e) {
+            return {}
+          }
+        }
+        function gravarCkc(c) {
+          try {
+            localStorage.setItem(CKC_KEY, JSON.stringify(c))
+          } catch (e) {}
+        }
+
+        function renderInicio() {
+          var tem = !!(S.certame || S.inicial || (S.rodadas && S.rodadas.length))
+          $('icStatus').textContent = tem
+            ? 'Licitação em andamento — confira os dados abaixo ou insira uma nova.'
+            : 'Nenhuma licitação em andamento. Comece inserindo uma nova licitação.'
+          $('icCertame').textContent = S.certame || '—'
+          $('icOrgao').textContent = S.orgao || '—'
+          $('icSessao').textContent = S.sessao || '—'
+          $('icValor').textContent = S.inicial ? money(S.inicial) : '—'
+          $('icRodadas').textContent = String((S.rodadas && S.rodadas.length) || 0)
+        }
+
+        function renderNova() {
+          $('nCertame').value = S.certame || ''
+          $('nOrgao').value = S.orgao || ''
+          $('nSessao').value = S.sessao || ''
+          $('nPlataforma').value = S.plataforma || ''
+        }
+
+        function renderChecklist() {
+          var ckc = lerCkc()
+          var feitos = 0
+          $('listaChecklist').innerHTML = CKC_ITENS.map(function (t, i) {
+            var on = !!ckc[i]
+            if (on) feitos++
+            return (
+              '<label style="display:flex;align-items:flex-start;gap:9px;padding:9px 10px;' +
+              'border:1px solid var(--borda);border-radius:8px;margin-bottom:6px;cursor:pointer;' +
+              (on ? 'background:rgba(13,122,69,0.05);' : '') +
+              '"><input type="checkbox" data-ckc="' +
+              i +
+              '"' +
+              (on ? ' checked' : '') +
+              ' style="width:auto;margin:2px 0 0" /> <span style="font-size:12.5px">' +
+              escText(t) +
+              '</span></label>'
+            )
+          }).join('')
+          $('checkProg').textContent = feitos + ' de ' + CKC_ITENS.length + ' itens concluídos'
+          $('btnCheckConcluir').textContent =
+            feitos === CKC_ITENS.length
+              ? 'Concluir e ir ao edital'
+              : 'Ir ao edital (' + feitos + '/' + CKC_ITENS.length + ' concluídos)'
+        }
+
+        ;(function bindInicioUmaVez() {
+          $('listaChecklist').addEventListener('change', function (e) {
+            var i = e.target && e.target.getAttribute && e.target.getAttribute('data-ckc')
+            if (i == null) return
+            var ckc = lerCkc()
+            ckc[i] = e.target.checked
+            gravarCkc(ckc)
+            renderChecklist()
+          })
+          $('btnCheckConcluir').addEventListener('click', function () {
+            var ckc = lerCkc()
+            var faltam = CKC_ITENS.filter(function (t, i) {
+              return !ckc[i]
+            }).length
+            if (
+              faltam &&
+              !confirm(
+                'Ainda faltam ' +
+                  faltam +
+                  ' item(ns) do checklist de abertura.\n\n' +
+                  'Ir para o edital mesmo assim?',
+              )
+            )
+              return
+            irPara('edital')
+          })
+          $('btnIrNova').addEventListener('click', function () {
+            irPara('nova')
+          })
+          $('btnIrChecklist').addEventListener('click', function () {
+            irPara('checklist')
+          })
+          $('btnIrEdital').addEventListener('click', function () {
+            irPara('edital')
+          })
+          $('btnNovaSalvar').addEventListener('click', function () {
+            var antigo = S.certame
+            S.certame = $('nCertame').value.trim()
+            S.orgao = $('nOrgao').value.trim()
+            S.sessao = $('nSessao').value.trim()
+            S.plataforma = $('nPlataforma').value.trim()
+            if ((antigo || '') !== S.certame) gravarCkc({}) // nova licitação: checklist zerado
+            save()
+            render()
+            irPara('checklist')
+          })
+          $('btnNovaCancelar').addEventListener('click', function () {
+            irPara('inicio')
+          })
+          $('btnNovaLimpar').addEventListener('click', function () {
+            if (
+              !confirm(
+                'Começar do zero?\n\nZera parâmetros, rodadas e o edital carregado desta sessão. ' +
+                  'O histórico arquivado NÃO é apagado.',
+              )
+            )
+              return
+            S = {
+              certame: '',
+              orgao: '',
+              sessao: '',
+              plataforma: '',
+              inicial: 0,
+              orcamento: 0,
+              interv: 0,
+              tipo: 'R$',
+              extra: 0,
+              piso: 0,
+              objeto: 'Obras/Serviços de Engenharia',
+              criterio: 'Menor preço',
+              modo: 'Aberto',
+              rodadas: [],
+              extr: null,
+              escada: null,
+            }
+            try {
+              localStorage.removeItem('planner.lances.v1')
+            } catch (e) {}
+            gravarCkc({})
+            $('cExtr').style.display = 'none'
+            render()
+            irPara('checklist')
+          })
+        })()
 
         /* ---------- 1. EDITAL ---------- */
         var drop = $('drop'),
@@ -9061,6 +9333,7 @@
 
         load()
         render()
+        renderInicio()
       })()
     </script>
   </body>

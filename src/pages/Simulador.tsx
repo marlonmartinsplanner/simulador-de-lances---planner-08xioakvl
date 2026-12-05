@@ -41,27 +41,7 @@ export default function SimuladorPage({
     doc.open()
     doc.write(substituido)
     doc.close()
-    enviarUsuario()
   }, [])
-
-  // Identidade do usuário logado para o simulador (aba Auditoria: campo "Quem").
-  // Vai por postMessage quando o iframe termina de carregar e sempre que o
-  // usuário logado muda (ex.: troca de conta).
-  function enviarUsuario() {
-    if (!carregou.current || !frame.current?.contentWindow) return
-    const payload = {
-      tipo: 'planner.usuario',
-      nome: usuario.nome,
-      email: usuario.email,
-      token: pb.authStore.token,
-      apiUrl: import.meta.env.VITE_POCKETBASE_URL || pb.baseUrl,
-    }
-    frame.current.contentWindow.postMessage(payload, window.location.origin)
-  }
-
-  useEffect(() => {
-    enviarUsuario()
-  }, [usuario])
 
   return (
     <div className="fixed inset-0 flex flex-col" style={{ height: '100dvh' }}>
