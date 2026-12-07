@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T14:42:58.177Z",
+  "generatedAt": "2026-12-07T23:12:34.274Z",
   "collections": [
     {
       "name": "users",
@@ -7,7 +7,7 @@
       "apiRules": {
         "list": "id = @request.auth.id",
         "view": "id = @request.auth.id",
-        "create": "",
+        "create": "@request.auth.id != '' && @request.body.email ~ '@construtoraplanner.com.br'",
         "update": "id = @request.auth.id",
         "delete": "id = @request.auth.id"
       },
@@ -429,11 +429,11 @@
       "name": "sim_licitacoes",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.id != '' && @request.auth.verified = true",
+        "view": "@request.auth.id != '' && @request.auth.verified = true",
+        "create": "@request.auth.id != '' && @request.auth.verified = true",
+        "update": "@request.auth.id != '' && @request.auth.verified = true",
+        "delete": "@request.auth.id != '' && @request.auth.verified = true"
       },
       "fields": [
         {
@@ -485,6 +485,13 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "usuario_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": []
@@ -493,11 +500,11 @@
       "name": "sim_auditoria",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.id != '' && @request.auth.verified = true",
+        "view": "@request.auth.id != '' && @request.auth.verified = true",
+        "create": "@request.auth.id != '' && @request.auth.verified = true",
+        "update": "@request.auth.id != '' && @request.auth.verified = true",
+        "delete": "@request.auth.id != '' && @request.auth.verified = true"
       },
       "fields": [
         {
@@ -561,6 +568,13 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "usuario_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": []
