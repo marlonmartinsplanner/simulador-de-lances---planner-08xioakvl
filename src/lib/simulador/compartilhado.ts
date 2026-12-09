@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { iniciarCertames } from '@/lib/simulador/certames'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
 
 /**
@@ -107,6 +108,7 @@ export function iniciarCompartilhado({
   const ultimoEnviado = new Map<string, string>()
   const colecLics = () => pb.collection('sim_licitacoes')
   const colecAud = () => pb.collection('sim_auditoria')
+  const pararCertames = iniciarCertames({ usuario, janela })
 
   function enviar(msg: Dicionario) {
     const w = janela()
@@ -362,6 +364,7 @@ export function iniciarCompartilhado({
 
   return () => {
     ativo = false
+    pararCertames()
     window.removeEventListener('message', aoMensagem)
     window.removeEventListener('focus', recarregar)
     window.clearInterval(relogio)

@@ -1,0 +1,240 @@
+import pb from '@/lib/pocketbase/client'
+import type { UsuarioPlanner } from '@/pages/TelaLogin'
+
+/**
+ * Ponte da aba Certames: cadastro compartilhado de licitações (estilo ERP).
+ *
+ * O HTML do simulador envia eventos por postMessage e recebe a lista já
+ * pronta; aqui fica toda a leitura/gravação em `sim_certames`, sempre com a
+ * sessão do usuário logado. As regras da coleção (migration 0021) exigem
+ * usuário autenticado e confirmado, sem filtro de dono — todos os usuários
+ * veem os mesmos certames, e fica registrado quem cadastrou.
+ */
+
+const ID_VALIDO = /^[A-Za-z0-9_-]{1,80}$/
+const CLASSIFICACOES = ['INTERESSE', 'SO_CADASTRO'] as const
+
+type Dicionario = Record<string, unknown>
+
+interface RegistroCertame {
+  id: string
+  cert_id: string
+  nome: string
+  classificacao: string
+  portal: string
+  objeto: string
+  orgao: string
+  municipio: string
+  valor: number
+  sessao_em: string
+  criada_em: string
+  criada_por: string
+  criada_por_email: string
+}
+
+interface CertameEntrada {
+  id: string
+  nome: string
+  classificacao: string
+  portal: string
+  objeto: string
+  orgao: string
+  municipio: string
+  valor: number | null
+  sessaoEm: string
+  criadaEm: string
+}
+
+function eDicionario(v: unknown): v is Dicionario {
+  return typeof v === 'object' && v !== null
+}
+
+function texto(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.slice(0, max) : ''
+}
+
+function classificacaoDe(v: unknown): string {
+  return CLASSIFICACOES.includes(texto(v, 20) as (typeof CLASSIFICACOES)[number])
+    ? texto(v, 20)
+    : 'INTERESSE'
+}
+
+function normalizarCertame(raw: unknown): CertameEntrada | null {
+  if (!eDicionario(raw)) return null
+  const id = texto(raw.id, 80)
+  const nome = texto(raw.nome, 300).trim()
+  if (!ID_VALIDO.test(id) || !nome) return null
+  return {
+    id,
+    nome,
+    classificacao: classificacaoDe(raw.classificacao),
+    portal: texto(raw.portal, 300),
+    objeto: texto(raw.objeto, 2000),
+    orgao: texto(raw.orgao, 300),
+    municipio: texto(raw.municipio, 200),
+    valor: typeof raw.valor === 'number' && isFinite(raw.valor) ? raw.valor : null,
+    sessaoEm: texto(raw.sessaoEm, 40),
+    criadaEm: texto(raw.criadaEm, 40) || new Date().toISOString(),
+  }
+}
+
+/**
+ * Liga a ponte de certames ao iframe. Devolve a função de limpeza.
+ * `janela` devolve o contentWindow do iframe.
+ */
+export function iniciarCertames({
+  usuario,
+  janela,
+}: {
+  usuario: UsuarioPlanner
+  janela: () => Window | null | undefined
+}): () => void {
+  let ativo = true
+  const pendentes = new Map<string, ReturnType<typeof setTimeout>>()
+  const ultimoEnviado = new Map<string, string>()
+  const colec = () => pb.collection('sim_certames')
+
+  function enviar(msg: Dicionario) {
+    const w = janela()
+    if (!ativo || !w) return
+    w.postMessage(msg, window.location.origin)
+  }
+
+  async function listarCertames() {
+    if (!ativo) return
+    try {
+      const itens = await colec().getFullList<RegistroCertame>({ sort: '-criada_em' })
+      const ids = new Set(itens.map((r) => r.cert_id))
+      Array.from(ultimoEnviado.keys()).forEach((k) => {
+        if (!ids.has(k)) ultimoEnviado.delete(k)
+      })
+      enviar({
+        tipo: 'planner.certames.lista',
+        certames: itens.map((r) => ({
+          id: r.cert_id,
+          nome: r.nome,
+          classificacao: r.classificacao,
+          portal: r.portal,
+          objeto: r.objeto,
+          orgao: r.orgao,
+          municipio: r.municipio,
+          valor: r.valor,
+          sessaoEm: r.sessao_em,
+          criadaEm: r.criada_em,
+          criadaPor: r.criada_por,
+          criadaPorEmail: r.criada_por_email,
+        })),
+      })
+    } catch {
+      // Sem rede ou sessão: a próxima recarga tenta de novo.
+    }
+  }
+
+  async function salvarCertame(cert: CertameEntrada) {
+    const chave = JSON.stringify(cert)
+    if (ultimoEnviado.get(cert.id) === chave) {
+      enviar({ tipo: 'planner.certame.salvo', certame_id: cert.id })
+      return
+    }
+    try {
+      let existente: RegistroCertame | null = null
+      try {
+        existente = await colec().getFirstListItem<RegistroCertame>(`cert_id="${cert.id}"`)
+      } catch (e) {
+        if (!eDicionario(e) || e.status !== 404) throw e
+      }
+      const comum = {
+        nome: cert.nome,
+        classificacao: cert.classificacao,
+        portal: cert.portal,
+        objeto: cert.objeto,
+        orgao: cert.orgao,
+        municipio: cert.municipio,
+        valor: cert.valor,
+        sessao_em: cert.sessaoEm,
+      }
+      if (existente) {
+        await colec().update(existente.id, comum)
+      } else {
+        await colec().create({
+          cert_id: cert.id,
+          ...comum,
+          criada_em: cert.criadaEm,
+          criada_por: usuario.nome.slice(0, 200),
+          criada_por_email: usuario.email.slice(0, 200),
+        })
+      }
+      ultimoEnviado.set(cert.id, chave)
+      // Confirmação verdadeira: o HTML só mostra "salvo" depois disto.
+      enviar({ tipo: 'planner.certame.salvo', certame_id: cert.id })
+      void listarCertames()
+    } catch {
+      // Falha de rede: a próxima alteração tenta de novo.
+    }
+  }
+
+  async function excluirCertame(certId: string) {
+    if (!ID_VALIDO.test(certId)) return
+    try {
+      const reg = await colec().getFirstListItem<RegistroCertame>(`cert_id="${certId}"`)
+      await colec().delete(reg.id)
+    } catch {
+      // Já removido por outro usuário ou sem rede.
+    }
+    void listarCertames()
+  }
+
+  function aoMensagem(ev: MessageEvent) {
+    const w = janela()
+    if (!w || ev.source !== w) return
+    const d = ev.data
+    if (!eDicionario(d) || typeof d.tipo !== 'string') return
+    switch (d.tipo) {
+      case 'planner.pronto':
+        void listarCertames()
+        break
+      case 'planner.certame.salvar': {
+        const cert = normalizarCertame(d.certame)
+        if (!cert) break
+        const antes = pendentes.get(cert.id)
+        if (antes) clearTimeout(antes)
+        pendentes.set(
+          cert.id,
+          setTimeout(() => {
+            pendentes.delete(cert.id)
+            void salvarCertame(cert)
+          }, 700),
+        )
+        break
+      }
+      case 'planner.certame.excluir':
+        void excluirCertame(texto(d.certame_id, 80))
+        break
+    }
+  }
+
+  function recarregar() {
+    void listarCertames()
+  }
+
+  window.addEventListener('message', aoMensagem)
+  window.addEventListener('focus', recarregar)
+  const relogio = window.setInterval(recarregar, 30_000)
+  colec()
+    .subscribe('*', () => void listarCertames())
+    .catch(() => {
+      // Sem tempo real: a recarga por intervalo cobre.
+    })
+
+  return () => {
+    ativo = false
+    window.removeEventListener('message', aoMensagem)
+    window.removeEventListener('focus', recarregar)
+    window.clearInterval(relogio)
+    pendentes.forEach((t) => clearTimeout(t))
+    pendentes.clear()
+    colec()
+      .unsubscribe()
+      .catch(() => {})
+  }
+}

@@ -1476,6 +1476,7 @@
     <div class="bar" id="bar">
       <button data-p="inicio" class="on">1 · Início</button>
       <button data-p="disputa">2. Disputa</button>
+      <button data-p="certames">2. Certames</button>
       <button data-p="painel">2 · Painel</button>
       <button data-p="hist">3 · Histórico</button>
       <button data-p="acomp">4 · Acompanhamento</button>
@@ -1701,6 +1702,77 @@
             todos os usuários logados.
           </div>
           <div id="compLista" style="margin-top: 8px"></div>
+        </div>
+      </section>
+
+      <!-- ===================== 2. CERTAMES (cadastro compartilhado) ===================== -->
+      <section class="panel" id="p-certames">
+        <div class="card">
+          <h2><span class="n">1</span>Cadastrar certame</h2>
+          <p class="sub">
+            Lista de licitações que a empresa acompanha, com classificação
+            <b>INTERESSE</b> (vamos disputar) ou <b>SÓ CADASTRO</b> (registrado sem disputa). O
+            cadastro é compartilhado: todos os usuários veem os mesmos certames e fica registrado
+            quem cadastrou.
+          </p>
+          <div class="grid g3">
+            <div>
+              <label for="certNome">Nº do certame *</label>
+              <input id="certNome" autocomplete="off" placeholder="ex.: Dispensa 028/2026" />
+            </div>
+            <div>
+              <label for="certPortal">Portal</label>
+              <input
+                id="certPortal"
+                autocomplete="off"
+                placeholder="ex.: Portal de Compras Públicas"
+              />
+            </div>
+            <div>
+              <label for="certClass">Classificação *</label>
+              <select id="certClass">
+                <option value="INTERESSE">INTERESSE</option>
+                <option value="SO_CADASTRO">SÓ CADASTRO</option>
+              </select>
+            </div>
+            <div style="grid-column: 1 / -1">
+              <label for="certObjeto">Objeto</label>
+              <input
+                id="certObjeto"
+                autocomplete="off"
+                placeholder="resumo do objeto da licitação"
+              />
+            </div>
+            <div>
+              <label for="certOrgao">Órgão</label>
+              <input id="certOrgao" autocomplete="off" placeholder="ex.: Prefeitura de Passos" />
+            </div>
+            <div>
+              <label for="certMun">Município/UF</label>
+              <input id="certMun" autocomplete="off" placeholder="ex.: Passos/MG" />
+            </div>
+            <div>
+              <label for="certValor">Valor estimado (R$)</label>
+              <input id="certValor" class="money" inputmode="decimal" placeholder="0,00" />
+            </div>
+            <div>
+              <label for="certSessao">Data da sessão</label>
+              <input id="certSessao" type="date" />
+            </div>
+          </div>
+          <div class="row" style="margin-top: 10px">
+            <button class="act" id="btnCertSalvar">💾 Salvar certame</button>
+            <button class="act ghost" id="btnCertLimpar">Limpar formulário</button>
+            <span id="certAviso" style="font-size: 11.5px; color: var(--txt2)"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span class="n">2</span>Certames cadastrados</h2>
+          <p class="sub">Filtre pela classificação — a lista é a mesma para toda a equipe.</p>
+          <div class="row" id="certFiltro" style="margin-bottom: 10px"></div>
+          <div class="grid g4" id="certKpi" style="margin-bottom: 12px"></div>
+          <div id="certLista"></div>
         </div>
       </section>
 
@@ -3962,6 +4034,9 @@
             }
             if (alvo === 'disputa') {
               renderDisputaAba()
+            }
+            if (alvo === 'certames') {
+              renderCertames()
             }
             window.scrollTo({ top: 0, behavior: 'smooth' })
           })
@@ -7036,6 +7111,17 @@
             /* painel Histórico e Acompanhamento: disputas salvas por TODOS os usuários */
             COMP_DISPUTAS = Array.isArray(d.disputas) ? d.disputas : []
             renderPainelDisputas()
+          } else if (d.tipo === 'planner.certames.lista') {
+            /* aba Certames: cadastro compartilhado de licitações (estilo ERP) */
+            CERTS_REMOTA = Array.isArray(d.certames) ? d.certames : []
+            renderCertames()
+          } else if (d.tipo === 'planner.certame.salvo') {
+            /* servidor confirmou a gravação do certame */
+            if (CERT_PENDENTE && CERT_PENDENTE.id === d.certame_id) {
+              var cp = CERT_PENDENTE
+              CERT_PENDENTE = null
+              cp.ok()
+            }
           }
         })
 
@@ -9480,6 +9566,12 @@
             desc: 'Sessão encerrada, aguardando resultado oficial',
           },
           {
+            id: 'EM_ANDAMENTO',
+            nome: 'Em andamento',
+            cor: 'var(--azul)',
+            desc: 'Disputa em curso, resultado ainda não definido',
+          },
+          {
             id: 'PERDIDA_VALOR',
             nome: 'Perdida por valor',
             cor: 'var(--bad)',
@@ -9488,13 +9580,14 @@
         ]
 
         /* posição final da nossa empresa na disputa (coluna "Posição" do acompanhamento) */
-        var POSICOES = [
-          { id: '', nome: '—' },
-          { id: '2', nome: '2º Lugar' },
-          { id: '3', nome: '3º Lugar' },
-          { id: '4', nome: '4º Lugar' },
-          { id: '5', nome: '5º Lugar' },
-        ]
+        /* posição final da nossa empresa na disputa (coluna "Posição" do
+           acompanhamento): do 1º até o 20º lugar, como pedido */
+        var POSICOES = [{ id: '', nome: '—' }].concat(
+          Array.apply(null, Array(20)).map(function (_, i) {
+            var n = i + 1
+            return { id: String(n), nome: n + 'º Lugar' }
+          }),
+        )
 
         var NATUREZAS = [
           {
@@ -9591,6 +9684,7 @@
             return 'PERDIDA_HABILITACAO'
           if (t === 'aguardando' || t === 'aguardando resultado' || t === 'aguardando_resultado')
             return 'AGUARDANDO'
+          if (t === 'em_andamento' || t === 'em andamento') return 'EM_ANDAMENTO'
           if (t === 'perdida_valor' || t === 'perdida por valor') return 'PERDIDA_VALOR'
           return null
         }
@@ -10306,7 +10400,8 @@
                     x.resultado =
                       x.resultado &&
                       resultadoNormal(x.resultado) &&
-                      resultadoNormal(x.resultado).indexOf('PERDIDA') === 0
+                      (resultadoNormal(x.resultado) === 'EM_ANDAMENTO' ||
+                        resultadoNormal(x.resultado).indexOf('PERDIDA') === 0)
                         ? x.resultado
                         : 'PERDIDA_RECURSO'
                     x.valorFechado = 0
@@ -13295,12 +13390,282 @@
             })
         }
 
+        /* ================= CERTAMES: cadastro compartilhado de licitações =================
+           Aba pedida pelo usuário: lista de licitações cadastradas com classificação
+           INTERESSE (vamos disputar) ou SO_CADASTRO (só registrado), com filtro.
+           A lista vive no servidor (coleção sim_certames, migration 0021), no estilo
+           ERP: todos os usuários autenticados e confirmados veem os mesmos certames,
+           com o nome de quem cadastrou registrado. O HTML não fala com o servidor:
+           pede via postParent e recebe a lista pronta (planner.certames.lista). */
+        var CERTS_REMOTA = []
+        var CERT_FILTRO = 'TODOS'
+        var CERT_EDITANDO = null
+        var CERT_PENDENTE = null
+
+        function classCerts() {
+          return [
+            { id: 'INTERESSE', nome: 'INTERESSE' },
+            { id: 'SO_CADASTRO', nome: 'SÓ CADASTRO' },
+          ]
+        }
+
+        function certNomeClass(id) {
+          return id === 'INTERESSE' ? 'INTERESSE' : 'SÓ CADASTRO'
+        }
+
+        function certPrazo(iso) {
+          if (!iso) return 'Sessão: —'
+          var d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso)
+          if (isNaN(d.getTime())) return 'Sessão: —'
+          var hoje = new Date()
+          hoje.setHours(0, 0, 0, 0)
+          var dias = Math.round((d - hoje) / 86400000)
+          if (dias === 0) return 'Propostas hoje'
+          if (dias === 1) return 'Propostas amanhã'
+          if (dias > 1 && dias <= 30) return 'Propostas em ' + dias + ' dias'
+          if (dias < 0) return 'Sessão passou (' + Math.abs(dias) + 'd)'
+          return 'Propostas em ' + d.toLocaleDateString('pt-BR')
+        }
+
+        function certLimparForm() {
+          ;[
+            'certNome',
+            'certPortal',
+            'certObjeto',
+            'certOrgao',
+            'certMun',
+            'certValor',
+            'certSessao',
+          ].forEach(function (k) {
+            var el = $(k)
+            if (el) el.value = ''
+          })
+          var c = $('certClass')
+          if (c) c.value = 'INTERESSE'
+          CERT_EDITANDO = null
+        }
+
+        function certCard(x) {
+          var eInt = x.classificacao === 'INTERESSE'
+          return (
+            '<div class="card" style="margin:0">' +
+            '<div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<b style="font-size:13.5px">' +
+            esc(x.certame) +
+            '</b>' +
+            '<span class="tag ' +
+            (eInt ? 't-ok' : 't-neutral') +
+            '">' +
+            certNomeClass(x.classificacao) +
+            '</span>' +
+            '<span style="flex:1"></span>' +
+            '<button class="act ghost sm" data-cert-editar="' +
+            esc(x.id) +
+            '">Editar</button>' +
+            '<button class="act ghost sm" data-cert-excluir="' +
+            esc(x.id) +
+            '" title="Excluir para toda a equipe">&times;</button>' +
+            '</div>' +
+            (x.objeto
+              ? '<div style="font-size:12px;margin-top:6px">' + esc(x.objeto) + '</div>'
+              : '') +
+            '<div style="font-size:11.5px;color:var(--txt2);margin-top:6px"><b>' +
+            esc(x.orgao || '—') +
+            '</b>' +
+            (x.municipio ? ' · ' + esc(x.municipio) : '') +
+            '</div>' +
+            (x.portal
+              ? '<div style="font-size:10.5px;color:var(--txt2)">Portal: ' +
+                esc(x.portal) +
+                '</div>'
+              : '') +
+            '<div class="row" style="margin-top:8px;gap:14px;flex-wrap:wrap">' +
+            '<span style="font-size:12px"><b>' +
+            (x.valor != null ? money0(x.valor) : '—') +
+            '</b>' +
+            ' <span style="font-size:10.5px;color:var(--txt2)">estimado</span></span>' +
+            '<span style="font-size:11px;color:var(--txt2)">' +
+            certPrazo(x.sessaoEm) +
+            '</span>' +
+            '</div>' +
+            '<div style="font-size:10.5px;color:var(--txt2);margin-top:6px">Cadastrado por ' +
+            esc(x.cadastradoPor || '—') +
+            '</div>' +
+            '</div>'
+          )
+        }
+
+        function renderCertames() {
+          var el = $('certLista')
+          if (!el) return
+          var elF = $('certFiltro')
+          var elK = $('certKpi')
+          var nInt = CERTS_REMOTA.filter(function (x) {
+            return x.classificacao === 'INTERESSE'
+          }).length
+          var nCad = CERTS_REMOTA.length - nInt
+          if (elF) {
+            elF.innerHTML =
+              '<button' +
+              (CERT_FILTRO === 'TODOS'
+                ? ' class="act sm" style="background:var(--azul);color:#fff;border-color:var(--azul)"'
+                : ' class="act ghost sm"') +
+              ' data-cert-filtro="TODOS">Todos (' +
+              CERTS_REMOTA.length +
+              ')</button>' +
+              classCerts()
+                .map(function (c) {
+                  var n = c.id === 'INTERESSE' ? nInt : nCad
+                  return (
+                    '<button' +
+                    (CERT_FILTRO === c.id
+                      ? ' class="act sm" style="background:var(--azul);color:#fff;border-color:var(--azul)"'
+                      : ' class="act ghost sm"') +
+                    ' data-cert-filtro="' +
+                    c.id +
+                    '">' +
+                    c.nome +
+                    ' (' +
+                    n +
+                    ')</button>'
+                  )
+                })
+                .join('')
+            elF.querySelectorAll('button[data-cert-filtro]').forEach(function (b) {
+              b.addEventListener('click', function () {
+                CERT_FILTRO = b.dataset.certFiltro
+                renderCertames()
+              })
+            })
+          }
+          if (elK)
+            elK.innerHTML =
+              '<div class="kpi"><div class="lb">Certames</div><div class="vl">' +
+              CERTS_REMOTA.length +
+              '</div><div class="ex">na base da equipe</div></div>' +
+              '<div class="kpi"><div class="lb">Interesse</div><div class="vl" style="color:var(--ok)">' +
+              nInt +
+              '</div><div class="ex">vamos disputar</div></div>' +
+              '<div class="kpi"><div class="lb">Só cadastro</div><div class="vl">' +
+              nCad +
+              '</div><div class="ex">registrados sem disputa</div></div>'
+          var lista = CERTS_REMOTA.filter(function (x) {
+            return CERT_FILTRO === 'TODOS' || x.classificacao === CERT_FILTRO
+          })
+          if (!lista.length) {
+            el.innerHTML =
+              '<div class="alerta a-info">' +
+              (CERTS_REMOTA.length
+                ? 'Nenhum certame com esse filtro.'
+                : 'Nenhum certame cadastrado ainda. Preencha o formulário acima e clique em <b>💾 Salvar certame</b> — ele aparece aqui para toda a equipe.') +
+              '</div>'
+            return
+          }
+          el.innerHTML =
+            '<div class="grid g3" style="margin-top:4px">' +
+            lista
+              .slice()
+              .sort(function (a, b) {
+                return String(a.certame).localeCompare(String(b.certame), 'pt-BR')
+              })
+              .map(certCard)
+              .join('') +
+            '</div>'
+          el.querySelectorAll('button[data-cert-editar]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var x = null
+              CERTS_REMOTA.forEach(function (c) {
+                if (c.id === b.dataset.certEditar) x = c
+              })
+              if (!x) return
+              CERT_EDITANDO = x.id
+              $('certNome').value = x.certame || ''
+              $('certPortal').value = x.portal || ''
+              $('certObjeto').value = x.objeto || ''
+              $('certOrgao').value = x.orgao || ''
+              $('certMun').value = x.municipio || ''
+              $('certValor').value = x.valor != null ? String(x.valor).replace('.', ',') : ''
+              $('certSessao').value = x.sessaoEm || ''
+              $('certClass').value = x.classificacao === 'INTERESSE' ? 'INTERESSE' : 'SO_CADASTRO'
+              $('certAviso').textContent =
+                'Editando "' + x.certame + '" — salve para gravar para a equipe.'
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            })
+          })
+          el.querySelectorAll('button[data-cert-excluir]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var x = null
+              CERTS_REMOTA.forEach(function (c) {
+                if (c.id === b.dataset.certExcluir) x = c
+              })
+              if (!x) return
+              if (!confirm('Excluir o certame "' + x.certame + '" para TODA a equipe?')) return
+              postParent('planner.certame.excluir', { certame_id: x.id })
+            })
+          })
+        }
+
+        function certSalvar() {
+          var av = $('certAviso')
+          var nome = ($('certNome').value || '').trim()
+          if (!nome) {
+            av.textContent = 'Informe pelo menos o Nº do certame.'
+            return
+          }
+          var valor = parseFloat(
+            String($('certValor').value || '')
+              .replace(/\./g, '')
+              .replace(',', '.'),
+          )
+          var c = {
+            id:
+              CERT_EDITANDO ||
+              'cert_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            certame: nome.slice(0, 120),
+            portal: ($('certPortal').value || '').trim().slice(0, 160),
+            objeto: ($('certObjeto').value || '').trim().slice(0, 600),
+            orgao: ($('certOrgao').value || '').trim().slice(0, 160),
+            municipio: ($('certMun').value || '').trim().slice(0, 120),
+            valor: isNaN(valor) ? null : valor,
+            sessaoEm: $('certSessao').value || '',
+            classificacao: $('certClass').value === 'SO_CADASTRO' ? 'SO_CADASTRO' : 'INTERESSE',
+          }
+          av.textContent = 'Salvando certame no servidor…'
+          postParent('planner.certame.salvar', { certame: c })
+          CERT_PENDENTE = {
+            id: c.id,
+            ok: function () {
+              av.textContent = '✓ Certame salvo no servidor — visível para toda a equipe.'
+              certLimparForm()
+              regAud('Certames', 'Salvou certame ' + c.certame, certNomeClass(c.classificacao))
+            },
+          }
+          setTimeout(function () {
+            if (CERT_PENDENTE && CERT_PENDENTE.id === c.id) {
+              CERT_PENDENTE = null
+              av.textContent = 'O servidor não confirmou o salvamento (rede?). Tente de novo.'
+            }
+          }, 6000)
+        }
+
+        function certamesInit() {
+          var bs = $('btnCertSalvar')
+          if (bs) bs.addEventListener('click', certSalvar)
+          var bl = $('btnCertLimpar')
+          if (bl)
+            bl.addEventListener('click', function () {
+              certLimparForm()
+              $('certAviso').textContent = ''
+            })
+        }
+
         load()
         migrarHistGlobal()
         render()
         cronoInit()
         inicioInit()
         acompInit()
+        certamesInit()
         avisoArmazem()
         renderCompartilhado()
         postParent('planner.pronto', {})
