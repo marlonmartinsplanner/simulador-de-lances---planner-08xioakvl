@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T23:12:34.274Z",
+  "generatedAt": "2026-12-09T13:02:53.145Z",
   "collections": [
     {
       "name": "users",
@@ -29,14 +29,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -115,7 +120,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["R$", "%"]
+          "selectValues": [
+            "R$",
+            "%"
+          ]
         },
         {
           "name": "extra",
@@ -134,21 +142,33 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["Obras/Serviços de Engenharia", "Compras", "Serviços comuns"]
+          "selectValues": [
+            "Obras/Serviços de Engenharia",
+            "Compras",
+            "Serviços comuns"
+          ]
         },
         {
           "name": "criterio",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["Menor preço", "Maior desconto", "Melhor técnica"]
+          "selectValues": [
+            "Menor preço",
+            "Maior desconto",
+            "Melhor técnica"
+          ]
         },
         {
           "name": "modo",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["Aberto", "Aberto e fechado", "Fechado e aberto"]
+          "selectValues": [
+            "Aberto",
+            "Aberto e fechado",
+            "Fechado e aberto"
+          ]
         },
         {
           "name": "resultado",
@@ -238,14 +258,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -336,17 +361,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE INDEX `idx_rodadas_licitacao` ON `rodadas` (`licitacao_id`, `numero`)"]
+      "indexes": [
+        "CREATE INDEX `idx_rodadas_licitacao` ON `rodadas` (`licitacao_id`, `numero`)"
+      ]
     },
     {
       "name": "parametros",
@@ -413,17 +445,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX `idx_parametros_user` ON `parametros` (`user_id`)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_parametros_user` ON `parametros` (`user_id`)"
+      ]
     },
     {
       "name": "sim_licitacoes",
@@ -477,14 +516,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "usuario_id",
@@ -560,14 +604,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "usuario_id",
