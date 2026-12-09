@@ -43,6 +43,7 @@ interface CertameEntrada {
   valor: number | null
   sessaoEm: string
   criadaEm: string
+  cadastradoPor?: string
 }
 
 function eDicionario(v: unknown): v is Dicionario {
@@ -62,11 +63,15 @@ function classificacaoDe(v: unknown): string {
 function normalizarCertame(raw: unknown): CertameEntrada | null {
   if (!eDicionario(raw)) return null
   const id = texto(raw.id, 80)
-  const nome = texto(raw.nome, 300).trim()
+  // O HTML envia o nome do certame no campo `certame`; aceitamos também `nome`.
+  const nome = (texto(raw.certame, 300) || texto(raw.nome, 300)).trim()
   if (!ID_VALIDO.test(id) || !nome) return null
   return {
     id,
     nome,
+    // Autoria vinda do próprio HTML (quando existente); senão o servidor usa o usuário logado.
+    cadastradoPor:
+      texto(raw.criada_por, 200).trim() || texto(raw.cadastradoPor, 200).trim() || undefined,
     classificacao: classificacaoDe(raw.classificacao),
     portal: texto(raw.portal, 300),
     objeto: texto(raw.objeto, 2000),
@@ -112,6 +117,10 @@ export function iniciarCertames({
         tipo: 'planner.certames.lista',
         certames: itens.map((r) => ({
           id: r.cert_id,
+          // Formato que o HTML renderiza: `certame` e `cadastradoPor`.
+          certame: r.nome,
+          cadastradoPor: r.criada_por,
+          // Campos anteriores mantidos para compatibilidade.
           nome: r.nome,
           classificacao: r.classificacao,
           portal: r.portal,
@@ -160,7 +169,7 @@ export function iniciarCertames({
           cert_id: cert.id,
           ...comum,
           criada_em: cert.criadaEm,
-          criada_por: usuario.nome.slice(0, 200),
+          criada_por: (cert.cadastradoPor || usuario.nome).slice(0, 200),
           criada_por_email: usuario.email.slice(0, 200),
         })
       }
