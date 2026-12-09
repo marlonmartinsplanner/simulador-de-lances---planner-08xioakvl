@@ -12815,7 +12815,12 @@
               S.piso = p.piso
               if (p.inicial > 0 && p.pisoPct != null)
                 S.piso = p.piso || (p.inicial * p.pisoPct) / 100
-              if (p.orcamento > 0 && !S.piso && LIC.jan.editalDados.pisoPct != null)
+              if (
+                p.orcamento > 0 &&
+                !S.piso &&
+                LIC.jan.editalDados &&
+                LIC.jan.editalDados.pisoPct != null
+              )
                 S.piso = (p.orcamento * LIC.jan.editalDados.pisoPct) / 100
               save()
               render()
@@ -12890,30 +12895,21 @@
           }
           el.innerHTML =
             '<div style="overflow-x:auto"><table style="min-width:900px"><thead><tr>' +
-            '<th>Quando</th><th>Licitação</th><th>Situada em</th><th>Salva por</th><th>Etapa</th><th>Resultado</th><th>Rodadas</th><th>Nosso lance</th>' +
+            '<th>Quando</th><th>Licitação</th><th>Salva por</th><th>Resultado</th><th>Valor planejado</th>' +
             '</tr></thead><tbody>' +
             COMP_DISPUTAS.map(function (r) {
-              var st = r.estado && typeof r.estado === 'object' ? r.estado : null
-              var res = st && st.disputa ? st.disputa.resultado || '' : ''
-              var rod = st && st.disputa && st.disputa.resumo ? st.disputa.resumo.rodadas : null
-              var nos = st && st.disputa && st.disputa.resumo ? st.disputa.resumo.menorNosso : null
               return (
                 '<tr><td style="white-space:nowrap">' +
-                dataJ(r.salvoEm || r.updated) +
+                dataJ(r.quando) +
                 '</td><td><b>' +
                 esc(r.licitacao || '—') +
                 '</b></td><td>' +
-                esc(r.salvaPor || '—') +
-                (r.salvaPorEmail ? '<br><small>' + esc(r.salvaPorEmail) + '</small>' : '') +
+                esc(r.quem || '—') +
+                (r.email ? '<br><small>' + esc(r.email) + '</small>' : '') +
                 '</td><td>' +
-                '<span class="tag t-ok">' +
-                esc((st && st.etapa) || 'disputa') +
-                '</span></td><td>' +
-                esc(res || 'não classificado') +
+                esc(r.resultado || 'não classificado') +
                 '</td><td class="num">' +
-                (rod != null ? rod : '—') +
-                '</td><td class="num">' +
-                (nos != null ? money0(nos) : '—') +
+                (r.valorPlanejado != null ? money0(r.valorPlanejado) : '—') +
                 '</td></tr>'
               )
             }).join('') +
@@ -12937,8 +12933,11 @@
           sincronizarEstadoCompartilhado()
           regAud(
             'Disputa',
-            resultado === 'VENCEDOR' ? 'Vitória registrada' : 'Salvou disputa compartilhada',
-            resultado || '',
+            'Salvou disputa da licitação',
+            JSON.stringify({
+              valorPlanejado: S.inicial > 0 ? S.inicial : 0,
+              resultado: resultado || '',
+            }),
           )
           if (resultado === 'VENCEDOR')
             postParent('planner.evento', {

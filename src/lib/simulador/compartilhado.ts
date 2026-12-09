@@ -166,7 +166,7 @@ export function iniciarCompartilhado({
         .map((r) => {
           let valorPlanejado: number | null = null
           let resultado = ''
-          if (eDicionario(r.detalhe)) {
+          if (typeof r.detalhe === 'string') {
             // detalhe chega como texto; o HTML decodifica o payload em JSON
             try {
               const p = JSON.parse(String(r.detalhe)) as Dicionario
