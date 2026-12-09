@@ -1475,16 +1475,12 @@
 
     <div class="bar" id="bar">
       <button data-p="inicio" class="on">1 · Início</button>
-      <button data-p="checklist">2 · Checklist</button>
-      <button data-p="edital">3 · Edital</button>
-      <button data-p="param">4 · Parâmetros</button>
-      <button data-p="disputa">5 · Disputa</button>
-      <button data-p="painel">6 · Painel</button>
-      <button data-p="hist">7 · Histórico</button>
-      <button data-p="acomp">8 · Acompanhamento</button>
-      <button data-p="venc">9 · Vencida</button>
-      <button data-p="ind">10 · Indicadores</button>
-      <button data-p="rel">11 · Relatórios</button>
+      <button data-p="painel">2 · Painel</button>
+      <button data-p="hist">3 · Histórico</button>
+      <button data-p="acomp">4 · Acompanhamento</button>
+      <button data-p="venc">5 · Vencida</button>
+      <button data-p="ind">6 · Indicadores</button>
+      <button data-p="rel">7 · Relatórios</button>
       <button data-p="auditoria">Auditoria</button>
       <button data-p="legal">Base legal</button>
       <span class="sep" style="display: inline-block; width: 14px"></span>
@@ -1660,11 +1656,12 @@
           </p>
           <div id="manualUso"></div>
           <div class="alerta a-info" style="margin-top: 12px">
-            <b>Rotina de sessão:</b> abra a aba Edital, carregue o PDF e confira os números lidos;
-            em Parâmetros, ajuste o piso interno; em Disputa, ligue os cronômetros, digite o lance
-            do concorrente e pressione Enter; insira o valor sugerido na plataforma; no fim, marque
-            <b>VENCEDOR</b> ou <b>Arquivar sessão</b>. O restante (indicadores, relatórios) sai
-            sozinho do histórico.
+            <b>Rotina de sessão:</b> em <b>＋ Nova Licitação</b> ou no card da equipe, abra a janela
+            da licitação e siga as etapas CHECKLIST → EDITAL → PARÂMETROS → DISPUTA. Na DISPUTA,
+            ligue os cronômetros, digite o lance do concorrente e pressione Enter; insira o valor
+            sugerido na plataforma; no fim, marque <b>VENCEDOR</b> ou <b>Arquivar sessão</b> e
+            clique em <b>💾 SALVAR DISPUTA</b>. O restante (indicadores, relatórios) sai sozinho do
+            histórico.
           </div>
         </div>
 
@@ -2002,7 +1999,8 @@
 
         <div class="card" id="precisaParam" style="display: none">
           <div class="alerta a-warn">
-            Configure o valor licitado inicial na aba <b>Parâmetros</b> antes de registrar lances.
+            Configure o valor licitado inicial nos <b>Parâmetros</b> da janela da licitação antes de
+            registrar lances.
           </div>
         </div>
 
@@ -3616,7 +3614,10 @@
              nunca são apagados nem filtrados ao criar/trocar licitação */
           regAud('Início', 'Criou licitação ' + nome, 'abas por licitação zeradas')
           render()
-          irPara('inicio')
+          /* etapas agora vivem DENTRO da janela da licitação — abre direto nela */
+          if (typeof window.__janelaLicitacaoAbrir === 'function')
+            window.__janelaLicitacaoAbrir(nova.id)
+          else irPara('inicio')
           status(
             'Nova licitação criada: <b>' +
               esc(nome) +
@@ -3951,7 +3952,8 @@
           })
         })
         function irPara(p) {
-          document.querySelector('#bar button[data-p="' + p + '"]').click()
+          var b = document.querySelector('#bar button[data-p="' + p + '"]')
+          if (b) b.click()
         }
 
         /* ---------- 1. EDITAL ---------- */
@@ -12591,6 +12593,9 @@
            ===================================================================== */
         ;(function () {
           var LIC = { jan: null, id: null, nome: '' }
+          /* a seção de disputa da página principal fica guardada aqui enquanto
+             estiver montada dentro da janela (cronômetros preservados) */
+          var JAN_DISPUTA_SEC = null
 
           function escJ(v) {
             return esc(v == null ? '' : String(v))
@@ -12688,6 +12693,13 @@
           }
 
           function fechar() {
+            var sec = JAN_DISPUTA_SEC || document.getElementById('p-disputa')
+            if (sec && sec.__janAbrigo && sec.__janAbrigo.parentNode) {
+              sec.classList.remove('on')
+              sec.style.display = ''
+              sec.__janAbrigo.parentNode.insertBefore(sec, sec.__janAbrigo)
+            }
+            JAN_DISPUTA_SEC = null
             if (LIC.janEl) LIC.janEl.remove()
             LIC.janEl = null
           }
@@ -12848,19 +12860,37 @@
             })
           }
 
-          /* ---- etapa DISPUTA: usa a aba existente (cronômetros) ---- */
+          /* ---- etapa DISPUTA: o painel INTEIRO de disputa (cronômetros,
+             lances, tabela e SALVAR DISPUTA) agora vive AQUI DENTRO da janela.
+             A seção #p-disputa da página principal é movida para o corpo da
+             janela e devolvida ao lugar de origem quando a janela fecha. ---- */
           function etapaDisputa(c) {
-            c.innerHTML =
-              '<div class="alerta a-info">A disputa acontece na aba <b>5 · Disputa</b>, com os cronômetros de lances. ' +
-              'Ao finalizar, volte aqui e clique em <b>💾 SALVAR DISPUTA</b> para gravar o resultado para toda a equipe.</div>' +
-              '<div class="row" style="margin-top:12px">' +
+            var sec = JAN_DISPUTA_SEC || document.getElementById('p-disputa')
+            if (sec) {
+              JAN_DISPUTA_SEC = sec
+              if (!sec.__janAbrigo) {
+                var abrigo = document.createComment('p-disputa volta aqui ao fechar a janela')
+                sec.parentNode.insertBefore(abrigo, sec)
+                sec.__janAbrigo = abrigo
+              }
+              c.appendChild(sec) // appendChild move a seção para dentro da janela
+              sec.classList.add('on')
+              sec.style.display = 'block'
+            }
+            var dono = sec || c
+            /* barra de navegação/salvamento da etapa (recriada a cada visita) */
+            var bar = document.createElement('div')
+            bar.className = 'row'
+            bar.style.marginTop = '12px'
+            bar.innerHTML =
               '<button class="act ghost sm" id="janDVoltar">← Voltar aos PARÂMETROS</button>' +
-              '<button class="act" id="janDIr">Abrir a disputa (aba 5 · Disputa)</button></div>' +
-              '<div class="row" style="margin-top:10px">' +
-              '<button class="act" id="janDSalvar" style="background:linear-gradient(150deg,#1c4fd8,#163da8);font-size:14px;padding:13px 20px">💾 SALVAR DISPUTA</button>' +
-              '</div>' +
-              '<div id="janDResumo" style="margin-top:10px"></div>'
-            var res = c.querySelector('#janDResumo')
+              '<button class="act" id="janDSalvar" style="background:linear-gradient(150deg,#1c4fd8,#163da8);font-size:14px;padding:13px 20px">💾 SALVAR DISPUTA</button>'
+            dono.appendChild(bar)
+            /* resumo das rodadas (recriado a cada visita) */
+            var res = document.createElement('div')
+            res.id = 'janDResumo'
+            res.style.marginTop = '10px'
+            dono.appendChild(res)
             var r = resumoRodadas(S.rodadas || [])
             if (r && r.rodadas)
               res.innerHTML =
@@ -12872,33 +12902,41 @@
                 escJ(lerEstadoAtual().disputa.resultado || 'não classificado')
             else
               res.innerHTML =
-                '<span style="color:var(--txt2)">Nenhuma rodada registrada ainda na aba Disputa.</span>'
-            c.querySelector('#janDVoltar').addEventListener('click', function () {
+                '<span style="color:var(--txt2)">Nenhuma rodada registrada ainda nesta disputa.</span>'
+            bar.querySelector('#janDVoltar').addEventListener('click', function () {
               mostrarEtapa('parametros')
             })
-            c.querySelector('#janDIr').addEventListener('click', function () {
-              fechar()
-              irPara('disputa')
-            })
-            c.querySelector('#janDSalvar').addEventListener('click', function () {
-              if (!salvarDisputaCompartilhada('')) return
-              res.innerHTML = '<span style="color:var(--txt2)">Salvando no servidor…</span>'
-              /* só mostra ✓ quando o servidor confirmar (planner.licitacao.salva) */
-              var pend = {
-                id: idLicitacaoAtiva(),
-                ok: function () {
+            bar.querySelector('#janDSalvar').addEventListener('click', salvarDaJanela)
+            /* o botão 💾 SALVAR DISPUTA que já existia dentro do painel de
+               disputa também grava no servidor (mesma lógica da 0.0.66) */
+            if (sec && !sec.dataset.salvarWired) {
+              sec.dataset.salvarWired = '1'
+              var bSalvar = sec.querySelector('#btnSalvarDisputa')
+              if (bSalvar) bSalvar.addEventListener('click', salvarDaJanela)
+            }
+          }
+          function salvarDaJanela() {
+            var sec = JAN_DISPUTA_SEC
+            var res = sec && sec.querySelector('#janDResumo')
+            if (!salvarDisputaCompartilhada('')) return
+            if (res) res.innerHTML = '<span style="color:var(--txt2)">Salvando no servidor…</span>'
+            /* só mostra ✓ quando o servidor confirmar (planner.licitacao.salva) */
+            var pend = {
+              id: idLicitacaoAtiva(),
+              ok: function () {
+                if (res)
                   res.innerHTML =
                     '<b style="color:var(--ok)">✓ Disputa salva no servidor.</b> Equipe inteira vê no Painel Histórico e Acompanhamento.'
-                },
-              }
-              SALVA_PENDENTE = pend
-              setTimeout(function () {
-                if (SALVA_PENDENTE !== pend) return
-                SALVA_PENDENTE = null
+              },
+            }
+            SALVA_PENDENTE = pend
+            setTimeout(function () {
+              if (SALVA_PENDENTE !== pend) return
+              SALVA_PENDENTE = null
+              if (res)
                 res.innerHTML =
                   '<b style="color:var(--bad)">Falha ao salvar no servidor — tente de novo.</b>'
-              }, 4000)
-            })
+            }, 4000)
           }
 
           /* exposto para os handlers internos do app */
@@ -12910,7 +12948,7 @@
           if (typeof window.__janelaLicitacaoAbrir === 'function') window.__janelaLicitacaoAbrir(id)
           else {
             abrirCompartilhada(id)
-            irPara('checklist')
+            irPara('inicio')
           }
         }
         /* ---- PAINEL HISTÓRICO E ACOMPANHAMENTO: disputas salvas por TODOS os
@@ -12924,7 +12962,7 @@
           if (!COMP_DISPUTAS.length) {
             el.innerHTML =
               '<div class="alerta a-info">Nenhuma disputa salva ainda. Ao finalizar uma sessão, clique em ' +
-              '<b>💾 SALVAR DISPUTA</b> (aba Disputa) — ela aparece aqui para toda a equipe.</div>'
+              '<b>💾 SALVAR DISPUTA</b> (janela da licitação, etapa DISPUTA) — ela aparece aqui para toda a equipe.</div>'
             return
           }
           el.innerHTML =
@@ -12995,9 +13033,9 @@
           if (m && !m.dataset.pronto) {
             var passos = [
               [
-                'Checklist',
-                'Marque o que já conferiu antes da sessão',
-                'Aba 2 · Checklist — salva por licitação. Serve para não descobrir no dia que faltou certidão ou intervalo.',
+                'Janela da licitação',
+                'Checklist → Edital → Parâmetros → Disputa',
+                '＋ Nova Licitação (ou Abrir no card da equipe) abre a janela com todas as etapas — evita descobrir no dia que faltou certidão ou intervalo.',
               ],
               [
                 'Início',
@@ -13118,7 +13156,12 @@
           var b1 = $('btnIniIrDisputa')
           if (b1)
             b1.addEventListener('click', function () {
-              irPara('disputa')
+              var id = idLicitacaoAtiva()
+              if (id && typeof abrirJanelaLicitacao === 'function') abrirJanelaLicitacao(id)
+              else
+                alert(
+                  'Nenhuma licitação ativa — use ＋ Nova Licitação ou abra uma licitação do card da equipe.',
+                )
             })
           var b2 = $('btnIniIrAcomp')
           if (b2)
