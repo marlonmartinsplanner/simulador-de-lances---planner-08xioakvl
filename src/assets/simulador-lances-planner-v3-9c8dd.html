@@ -1475,6 +1475,7 @@
 
     <div class="bar" id="bar">
       <button data-p="inicio" class="on">1 · Início</button>
+      <button data-p="disputa">2. Disputa</button>
       <button data-p="painel">2 · Painel</button>
       <button data-p="hist">3 · Histórico</button>
       <button data-p="acomp">4 · Acompanhamento</button>
@@ -1942,6 +1943,7 @@
 
       <!-- ===================== 3. DISPUTA ===================== -->
       <section class="panel" id="p-disputa">
+        <div id="disputaAbaAviso" style="display: none; margin-bottom: 12px"></div>
         <div class="card" id="disputaParticipantes">
           <h2><span class="n">0</span>Identificação na disputa</h2>
           <p class="sub">
@@ -3909,6 +3911,16 @@
         /* ---------- navegação ---------- */
         document.querySelectorAll('#bar button').forEach(function (b) {
           b.addEventListener('click', function () {
+            /* 2. Disputa: se a janela da licitação já montou a disputa dentro
+               dela, a janela assume — a seção NÃO é movida pela barra */
+            if (
+              b.dataset.p === 'disputa' &&
+              typeof window.__janelaDisputaAtiva === 'function' &&
+              window.__janelaDisputaAtiva()
+            ) {
+              window.__janelaIrDisputa()
+              return
+            }
             document.querySelectorAll('#bar button').forEach(function (x) {
               x.classList.remove('on')
             })
@@ -3947,6 +3959,9 @@
             }
             if (alvo === 'inicio') {
               renderInicio()
+            }
+            if (alvo === 'disputa') {
+              renderDisputaAba()
             }
             window.scrollTo({ top: 0, behavior: 'smooth' })
           })
@@ -12693,6 +12708,8 @@
           }
 
           function fechar() {
+            var bb = document.querySelector('#bar button[data-p="disputa"]')
+            if (bb) bb.classList.remove('on')
             var sec = JAN_DISPUTA_SEC || document.getElementById('p-disputa')
             if (sec && sec.__janAbrigo && sec.__janAbrigo.parentNode) {
               sec.classList.remove('on')
@@ -12878,8 +12895,15 @@
               sec.style.display = 'block'
             }
             var dono = sec || c
+            /* remove barra/resumo de visitas anteriores antes de recriar
+               (a aba 2. Disputa pode pedir a etapa mais de uma vez) */
+            var oldBar = dono.querySelector('#janDBar')
+            if (oldBar) oldBar.remove()
+            var oldRes = dono.querySelector('#janDResumo')
+            if (oldRes) oldRes.remove()
             /* barra de navegação/salvamento da etapa (recriada a cada visita) */
             var bar = document.createElement('div')
+            bar.id = 'janDBar'
             bar.className = 'row'
             bar.style.marginTop = '12px'
             bar.innerHTML =
@@ -12939,6 +12963,15 @@
             }, 4000)
           }
 
+          /* aba 2. Disputa da página principal consulta estes hooks: se a
+             janela estiver com a disputa montada, ela assume (a seção não é
+             movida pela barra); se não, a seção volta/vive na página principal */
+          window.__janelaDisputaAtiva = function () {
+            return !!(LIC.janEl && JAN_DISPUTA_SEC)
+          }
+          window.__janelaIrDisputa = function () {
+            if (LIC.janEl) mostrarEtapa('disputa')
+          }
           /* exposto para os handlers internos do app */
           window.__janelaLicitacaoAbrir = abrirJanelaLicitacao
         })()
@@ -13025,6 +13058,73 @@
               },
             })
           return ok
+        }
+
+        /* aba 2. Disputa na página principal: mostra a seção #p-disputa da
+           licitação ativa; sem licitação ativa, mostra aviso + seletor para
+           escolher qual licitação disputar diretamente dali */
+        function renderDisputaAba() {
+          var av = $('disputaAbaAviso')
+          if (!av) return
+          var id = idLicitacaoAtiva()
+          var nome = id ? nomeLicitacaoAtiva() : ''
+          if (id && nome) {
+            av.style.display = 'none'
+            av.innerHTML = ''
+            var sec = document.getElementById('p-disputa')
+            if (sec && !sec.__janAbrigo) sec.style.display = ''
+            return
+          }
+          var lics = lerLics()
+          var opts = lics
+            .map(function (l) {
+              return '<option value="' + esc(l.id) + '">' + esc(l.nome || 'Licitação') + '</option>'
+            })
+            .join('')
+          var optsComp = ''
+          COMP_LISTA.forEach(function (l) {
+            var ja = false
+            lics.forEach(function (x) {
+              if (x.id === l.id) ja = true
+            })
+            if (!ja)
+              optsComp +=
+                '<option value="' +
+                esc(l.id) +
+                '" data-comp="1">' +
+                esc(l.nome || 'Licitação') +
+                ' (equipe)</option>'
+          })
+          av.innerHTML =
+            '<div class="alerta a-warn">' +
+            '<b>Nenhuma licitação ativa.</b> Abra uma pelo card <b>Licitações compartilhadas (equipe)</b> ' +
+            'na aba Início ou escolha abaixo qual licitação disputar:' +
+            '<div class="row" style="margin-top:10px">' +
+            (opts || optsComp
+              ? '<select id="selDisputaAba" style="font-size:12px;padding:6px 8px;max-width:280px">' +
+                '<option value="">— escolher —</option>' +
+                opts +
+                optsComp +
+                '</select>'
+              : 'Ainda não existe nenhuma licitação criada — use <b>＋ Nova Licitação</b> na barra acima.') +
+            '</div></div>'
+          av.style.display = ''
+          var sel = av.querySelector('#selDisputaAba')
+          if (sel)
+            sel.addEventListener('change', function () {
+              if (!sel.value) return
+              var opt = sel.selectedOptions[0]
+              if (opt && opt.dataset.comp === '1') {
+                abrirCompartilhada(sel.value)
+                irPara('disputa')
+              } else {
+                trocarLicitacao(sel.value)
+                render()
+                renderLicitacaoUI()
+                renderChecklistAba()
+                renderDisputaAba()
+              }
+            })
         }
 
         function renderInicio() {
