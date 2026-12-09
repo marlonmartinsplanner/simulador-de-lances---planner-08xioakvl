@@ -6878,22 +6878,33 @@
            parâmetros/etapa/disputa) junto com o registro compartilhado */
         function sincronizarEstadoCompartilhado() {
           var id = idLicitacaoAtiva()
-          if (!id) return
-          var alvo = null
+          if (!id) return false
+          var rem = null
           COMP_LISTA.forEach(function (l) {
-            if (l.id === id) alvo = l
+            if (l.id === id) rem = l
           })
-          if (!alvo) return
-          sincronizarCompartilhada(id)
+          var local = null
+          lerLics().forEach(function (l) {
+            if (l.id === id) local = l
+          })
+          /* ainda não está na lista compartilhada (criada só neste navegador):
+             monta o registro com o que existe aqui e envia mesmo assim */
+          var alvo = rem || {
+            id: id,
+            nome: (local && local.nome) || nomeLicitacaoAtiva() || 'Licitação',
+            criadaEm: (local && local.criadaEm) || new Date().toISOString(),
+            snapshot: (local && local.snapshot) || null,
+          }
           postParent('planner.licitacao.salvar', {
             lic: {
-              id: alvo.id,
+              id: id,
               nome: alvo.nome,
               criadaEm: alvo.criadaEm,
-              snapshot: alvo.snapshot,
+              snapshot: alvo.snapshot || null,
               estado: lerEstadoAtual(),
             },
           })
+          return true
         }
         /* estado completo atual da licitação ativa — lido de fontes que
            existem neste HTML (localStorage CKC, objeto S e histórico) */
@@ -6997,6 +7008,13 @@
           } else if (d.tipo === 'planner.licitacao.estado') {
             /* estado completo de uma licitação, do servidor (migration 0020) */
             if (d.lic_id === idLicitacaoAtiva()) aplicarEstadoCompartilhado(d.estado)
+          } else if (d.tipo === 'planner.licitacao.salva') {
+            /* servidor confirmou a gravação da licitação (botão SALVAR DISPUTA) */
+            if (SALVA_PENDENTE && SALVA_PENDENTE.id === d.lic_id) {
+              var pend = SALVA_PENDENTE
+              SALVA_PENDENTE = null
+              pend.ok()
+            }
           } else if (d.tipo === 'planner.disputas.lista') {
             /* painel Histórico e Acompanhamento: disputas salvas por TODOS os usuários */
             COMP_DISPUTAS = Array.isArray(d.disputas) ? d.disputas : []
@@ -12813,8 +12831,8 @@
               S.orcamento = p.orcamento
               S.interv = p.interv
               S.piso = p.piso
-              if (p.inicial > 0 && p.pisoPct != null)
-                S.piso = p.piso || (p.inicial * p.pisoPct) / 100
+              if (p.inicial > 0 && LIC.jan.editalDados && LIC.jan.editalDados.pisoPct != null)
+                S.piso = p.piso || (p.inicial * LIC.jan.editalDados.pisoPct) / 100
               if (
                 p.orcamento > 0 &&
                 !S.piso &&
@@ -12863,9 +12881,23 @@
               irPara('disputa')
             })
             c.querySelector('#janDSalvar').addEventListener('click', function () {
-              salvarDisputaCompartilhada('')
-              res.innerHTML =
-                '<b style="color:var(--ok)">✓ Disputa salva no servidor.</b> Equipe inteira vê no Painel Histórico e Acompanhamento.'
+              if (!salvarDisputaCompartilhada('')) return
+              res.innerHTML = '<span style="color:var(--txt2)">Salvando no servidor…</span>'
+              /* só mostra ✓ quando o servidor confirmar (planner.licitacao.salva) */
+              var pend = {
+                id: idLicitacaoAtiva(),
+                ok: function () {
+                  res.innerHTML =
+                    '<b style="color:var(--ok)">✓ Disputa salva no servidor.</b> Equipe inteira vê no Painel Histórico e Acompanhamento.'
+                },
+              }
+              SALVA_PENDENTE = pend
+              setTimeout(function () {
+                if (SALVA_PENDENTE !== pend) return
+                SALVA_PENDENTE = null
+                res.innerHTML =
+                  '<b style="color:var(--bad)">Falha ao salvar no servidor — tente de novo.</b>'
+              }, 4000)
             })
           }
 
@@ -12884,6 +12916,8 @@
         /* ---- PAINEL HISTÓRICO E ACOMPANHAMENTO: disputas salvas por TODOS os
            usuários do servidor (modo ERP), via planner.disputas.lista ---- */
         var COMP_DISPUTAS = []
+        /* clique em SALVAR DISPUTA aguardando confirmação do servidor */
+        var SALVA_PENDENTE = null
         function renderPainelDisputas() {
           var el = $('painelDisputas')
           if (!el) return
@@ -12921,7 +12955,7 @@
           var id = idLicitacaoAtiva()
           if (!id) {
             alert('Nenhuma licitação ativa para salvar a disputa.')
-            return
+            return false
           }
           var nome = nomeLicitacaoAtiva() || '(sem licitação)'
           EST_ETAPAS[id] = 'disputa'
@@ -12930,13 +12964,14 @@
             if (h.length && !h[0].resultado) h[0].resultado = 'Vencedor'
             gravarHist(h)
           }
-          sincronizarEstadoCompartilhado()
+          var ok = sincronizarEstadoCompartilhado()
+          var resFinal = resultado || lerEstadoAtual().disputa.resultado || ''
           regAud(
             'Disputa',
             'Salvou disputa da licitação',
             JSON.stringify({
               valorPlanejado: S.inicial > 0 ? S.inicial : 0,
-              resultado: resultado || '',
+              resultado: resFinal,
             }),
           )
           if (resultado === 'VENCEDOR')
@@ -12951,6 +12986,7 @@
                 detalhe: '',
               },
             })
+          return ok
         }
 
         function renderInicio() {

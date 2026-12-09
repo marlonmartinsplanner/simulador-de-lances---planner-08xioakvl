@@ -207,6 +207,8 @@ export function iniciarCompartilhado({
         acao,
         detalhe: texto(raw.detalhe, 1000),
       })
+      // Atualiza já o Painel Histórico com o evento recém-gravado.
+      void listarAud()
     } catch {
       // Falha ao gravar o evento não deve travar o simulador.
     }
@@ -214,7 +216,11 @@ export function iniciarCompartilhado({
 
   async function salvarLic(lic: LicEntrada) {
     const chave = JSON.stringify([lic.nome, lic.snapshot, lic.estado])
-    if (ultimoEnviado.get(lic.id) === chave) return
+    if (ultimoEnviado.get(lic.id) === chave) {
+      // Já está no servidor com esta versão: confirma para o botão de salvar.
+      enviar({ tipo: 'planner.licitacao.salva', lic_id: lic.id })
+      return
+    }
     try {
       let existente: RegistroLic | null = null
       try {
@@ -247,6 +253,8 @@ export function iniciarCompartilhado({
         })
       }
       ultimoEnviado.set(lic.id, chave)
+      // Confirmação verdadeira: o HTML só mostra "salva" depois disto.
+      enviar({ tipo: 'planner.licitacao.salva', lic_id: lic.id })
       void listarLics()
       void listarAud()
     } catch {
