@@ -1396,6 +1396,56 @@
         grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
         gap: 10px;
       }
+      /* janela da licitação (etapas sequenciais) */
+      .jan {
+        position: fixed;
+        inset: 0;
+        z-index: 90;
+        display: none;
+        background: rgba(6, 14, 34, 0.62);
+        padding: 18px;
+        overflow: auto;
+      }
+      .jan.jan-on {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+      }
+      .jan-caixa {
+        background: #fff;
+        color: #10203f;
+        border-radius: 14px;
+        box-shadow: 0 24px 70px rgba(6, 14, 34, 0.45);
+        width: min(880px, 100%);
+        max-height: calc(100dvh - 36px);
+        overflow: auto;
+        padding: 20px 22px;
+        margin: auto 0;
+      }
+      .jan-topo {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        border-bottom: 1px solid #e4e9f4;
+        padding-bottom: 12px;
+        margin-bottom: 12px;
+      }
+      .jan-etapas {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .jan-etapa.on {
+        background: #163da8;
+        color: #fff;
+        border-color: #163da8;
+      }
+      .jan-caixa h3 {
+        margin: 12px 0 6px;
+        font-size: 15px;
+      }
     </style>
     <style>
       :root {
@@ -2022,6 +2072,17 @@
             >
               Arquivar sessão
             </button>
+            <button
+              class="act"
+              id="btnSalvarDisputa"
+              style="
+                background: linear-gradient(150deg, #1c4fd8, #163da8);
+                font-size: 14px;
+                padding: 13px 20px;
+              "
+            >
+              💾 SALVAR DISPUTA
+            </button>
             <span style="font-size: 11px; color: var(--txt2); align-self: center">
               VENCEDOR grava a vitória e abre o relatório. Arquivar guarda sem definir
               resultado.</span
@@ -2253,8 +2314,18 @@
           <div id="acompDash"></div>
         </div>
 
+        <div class="card" style="border-top: 4px solid var(--pri, #1c4fd8)">
+          <h2><span class="n">2</span>Histórico e acompanhamento — disputas salvas (equipe)</h2>
+          <p class="sub">
+            Toda disputa salva aparece aqui para <b>TODOS os usuários</b> (modo ERP): licitação,
+            quem salvou, quando e o resultado. Salve pelo botão <b>💾 SALVAR DISPUTA</b> na aba
+            Disputa ao finalizar a sessão.
+          </p>
+          <div id="painelDisputas"></div>
+        </div>
+
         <div class="card">
-          <h2><span class="n">2</span>Etapas e prazos</h2>
+          <h2><span class="n">3</span>Etapas e prazos</h2>
           <p class="sub">
             Altere a etapa e escreva o prazo ou a observação no próprio quadro: fica salvo na hora.
             O botão de ação abre o lembrete do que fazer naquela etapa.
@@ -3853,6 +3924,7 @@
             }
             if (alvo === 'acomp') {
               renderAcompanhamento()
+              renderPainelDisputas()
             }
             if (alvo === 'venc') {
               renderVencida()
@@ -4795,6 +4867,7 @@
             gravarHist(h)
           }
           sincronizarIndicadores()
+          salvarDisputaCompartilhada('VENCEDOR') // registra a disputa no painel compartilhado
           renderTx()
           renderAcompanhamento()
           renderVencida()
@@ -6764,30 +6837,42 @@
           sincronizarCompartilhada(id)
           postParent('planner.licitacao.carregar', { lic_id: id })
         }
+        /* mapa etapa por licitação (o estado completo fica salvo no servidor) */
+        var EST_ETAPAS = Object.create(null)
         /* aplica o estado completo recebido do servidor na licitação ativa */
         function aplicarEstadoCompartilhado(estado) {
           if (!estado || typeof estado !== 'object') return
+          var id = idLicitacaoAtiva()
+          if (!id) return
           var e = estado.etapa
-          if (e !== 'checklist' && e !== 'edital' && e !== 'parametros' && e !== 'disputa') return
+          if (e !== 'checklist' && e !== 'edital' && e !== 'parametros' && e !== 'disputa')
+            e = 'checklist'
+          EST_ETAPAS[id] = e
           try {
-            if (estado.checklist) localStorage.setItem(CHK, JSON.stringify(estado.checklist))
+            if (estado.checklist && typeof estado.checklist === 'object')
+              localStorage.setItem(CKC, JSON.stringify(estado.checklist))
           } catch (ex) {}
-          try {
-            if (estado.editalDados) localStorage.setItem(EDIT, JSON.stringify(estado.editalDados))
-          } catch (ex) {}
-          try {
-            if (estado.parametros) localStorage.setItem(PAR, JSON.stringify(estado.parametros))
-          } catch (ex) {}
-          try {
-            if (estado.etapa) localStorage.setItem(ETAPA, JSON.stringify(estado.etapa))
-          } catch (ex) {}
-          try {
-            if (estado.disputa) localStorage.setItem(DISPUTA, JSON.stringify(estado.disputa))
-          } catch (ex) {}
+          if (estado.editalDados && typeof estado.editalDados === 'object')
+            S.editalDados = estado.editalDados
+          if (estado.parametros && typeof estado.parametros === 'object') {
+            var p = estado.parametros
+            if (p.inicial != null && !isNaN(parseFloat(p.inicial)))
+              S.inicial = parseFloat(p.inicial)
+            if (p.orcamento != null && !isNaN(parseFloat(p.orcamento)))
+              S.orcamento = parseFloat(p.orcamento)
+            if (p.interv != null && !isNaN(parseFloat(p.interv))) S.interv = parseFloat(p.interv)
+            if (p.piso != null && !isNaN(parseFloat(p.piso))) S.piso = parseFloat(p.piso)
+            if (p.tipo) S.tipo = String(p.tipo)
+            if (p.criterio) S.criterio = String(p.criterio)
+            if (p.modo) S.modo = String(p.modo)
+          }
+          if (estado.disputa && Array.isArray(estado.disputa.rodadas))
+            S.rodadas = estado.disputa.rodadas.slice()
           regAud('Início', 'Carregou estado compartilhado', 'etapa: ' + e)
+          save()
           render()
           renderChecklistAba()
-          irPara(e)
+          renderCompartilhado()
         }
         /* salva o estado completo da licitação ativa (checklist/edital/
            parâmetros/etapa/disputa) junto com o registro compartilhado */
@@ -6795,7 +6880,7 @@
           var id = idLicitacaoAtiva()
           if (!id) return
           var alvo = null
-          lerLics().forEach(function (l) {
+          COMP_LISTA.forEach(function (l) {
             if (l.id === id) alvo = l
           })
           if (!alvo) return
@@ -6809,6 +6894,32 @@
               estado: lerEstadoAtual(),
             },
           })
+        }
+        /* estado completo atual da licitação ativa — lido de fontes que
+           existem neste HTML (localStorage CKC, objeto S e histórico) */
+        function lerEstadoAtual() {
+          var id = idLicitacaoAtiva()
+          var h = lerHist()
+          return {
+            etapa: (id && EST_ETAPAS[id]) || 'checklist',
+            checklist: lerChecklist(),
+            editalDados: S.editalDados || null,
+            parametros: {
+              inicial: S.inicial != null && !isNaN(S.inicial) ? S.inicial : 0,
+              orcamento: S.orcamento != null && !isNaN(S.orcamento) ? S.orcamento : 0,
+              interv: S.interv != null && !isNaN(S.interv) ? S.interv : 0,
+              piso: S.piso != null && !isNaN(S.piso) ? S.piso : 0,
+              tipo: S.tipo || '',
+              criterio: S.criterio || '',
+              modo: S.modo || '',
+            },
+            disputa: {
+              rodadas: (S.rodadas || []).slice(0, 200),
+              resumo: resumoRodadas(S.rodadas || []) || null,
+              resultado: h.length && h[0] && h[0].licId === id ? h[0].resultado || '' : '',
+            },
+            salvoEm: new Date().toISOString(),
+          }
         }
         /* pede a exclusão para toda a equipe; a lista se atualiza pelo tempo real */
         function excluirCompartilhada(id) {
@@ -6862,7 +6973,8 @@
             '</tbody></table></div>'
           el.querySelectorAll('button[data-comp-abrir]').forEach(function (b) {
             b.addEventListener('click', function () {
-              abrirCompartilhada(b.dataset.compAbrir)
+              /* abre a JANELA da licitação: Checklist → Edital → Parâmetros → Disputa */
+              abrirJanelaLicitacao(b.dataset.compAbrir)
             })
           })
           el.querySelectorAll('button[data-comp-excluir]').forEach(function (b) {
@@ -6882,6 +6994,13 @@
           } else if (d.tipo === 'planner.auditoria.lista') {
             AUD_REMOTA = Array.isArray(d.eventos) ? d.eventos : []
             renderAuditoria()
+          } else if (d.tipo === 'planner.licitacao.estado') {
+            /* estado completo de uma licitação, do servidor (migration 0020) */
+            if (d.lic_id === idLicitacaoAtiva()) aplicarEstadoCompartilhado(d.estado)
+          } else if (d.tipo === 'planner.disputas.lista') {
+            /* painel Histórico e Acompanhamento: disputas salvas por TODOS os usuários */
+            COMP_DISPUTAS = Array.isArray(d.disputas) ? d.disputas : []
+            renderPainelDisputas()
           }
         })
 
@@ -7074,6 +7193,7 @@
           h.unshift(reg)
           gravarHist(h)
           sincronizarIndicadores() // conta a participacao e alimenta os indicadores
+          sincronizarEstadoCompartilhado() // grava o estado completo no servidor (todos veem)
           var id = reg.id
           // aviso explicito: antes o arquivamento acontecia sem nenhum retorno visual
           var elSt = $('status')
@@ -12324,6 +12444,7 @@
               else delete d[inp.dataset.ck]
               gravarChecklist(d)
               renderChecklistAba()
+              sincronizarEstadoCompartilhado()
             })
           })
           var res = $('chkResumoAba')
@@ -12397,6 +12518,7 @@
             var pi = $('edPiso')
             if (pi) pi.textContent = d.valor > 0 ? money((d.valor * d.pisoPct) / 100) : '—'
             save()
+            sincronizarEstadoCompartilhado()
           }
           function pintar() {
             var d = lerDados()
@@ -12420,6 +12542,7 @@
               var d = lerDados()
               d[id === 'edObjeto' ? 'objeto' : 'cidade'] = el.value.trim()
               save()
+              sincronizarEstadoCompartilhado()
             })
           })
           ;['edValor', 'edPisoPct'].forEach(function (id) {
@@ -12438,6 +12561,398 @@
             if (typeof irPara === 'function') irPara('inicio')
           } catch (e) {}
         })()
+
+        /* =====================================================================
+           JANELA DA LICITACAO (compartilhada, etapas sequenciais)
+           Ao clicar em Abrir numa licitação do card compartilhado abre uma
+           janela própria, com as etapas na ordem:
+             CHECKLIST -> EDITAL -> PARAMETROS -> DISPUTA (aba existente) -> SALVAR
+           O estado completo (checklist/edital/parâmetros/disputa) é gravado no
+           SERVIDOR (migration 0020), não no navegador: todos os usuários da
+           equipe veem as mesmas informações por licitação (modo ERP).
+           ===================================================================== */
+        ;(function () {
+          var LIC = { jan: null, id: null, nome: '' }
+
+          function escJ(v) {
+            return esc(v == null ? '' : String(v))
+          }
+          function dataJ(iso) {
+            var d = iso ? new Date(iso) : null
+            return d && !isNaN(d.getTime())
+              ? d.toLocaleDateString('pt-BR') +
+                  ' ' +
+                  d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+              : '—'
+          }
+
+          /* abre a janela da licitação compartilhada clicada */
+          function abrirJanelaLicitacao(id) {
+            var lic = null
+            COMP_LISTA.forEach(function (l) {
+              if (l.id === id) lic = l
+            })
+            if (!lic) {
+              alert('Esta licitação não está mais na lista compartilhada.')
+              return
+            }
+            LIC.id = id
+            LIC.nome = lic.nome || ''
+            var salvo = lic.estado && typeof lic.estado === 'object' ? lic.estado : null
+            LIC.jan = {
+              checklist:
+                salvo && salvo.checklist && typeof salvo.checklist === 'object'
+                  ? JSON.parse(JSON.stringify(salvo.checklist))
+                  : {},
+              editalDados:
+                salvo && salvo.editalDados && typeof salvo.editalDados === 'object'
+                  ? JSON.parse(JSON.stringify(salvo.editalDados))
+                  : { objeto: '', cidade: '', valor: null, pisoPct: 85 },
+              parametros:
+                salvo && salvo.parametros && typeof salvo.parametros === 'object'
+                  ? JSON.parse(JSON.stringify(salvo.parametros))
+                  : {
+                      inicial: 0,
+                      orcamento: 0,
+                      interv: 0,
+                      piso: 0,
+                      tipo: '',
+                      criterio: '',
+                      modo: '',
+                    },
+              disputa:
+                salvo && salvo.disputa && typeof salvo.disputa === 'object'
+                  ? JSON.parse(JSON.stringify(salvo.disputa))
+                  : null,
+              etapa: 'checklist',
+              salvoEm: (salvo && salvo.salvoEm) || '',
+              salvoPor: (salvo && salvo.salvoPor) || lic.criadaPor || '',
+            }
+            abrirCompartilhada(id) // aplica snapshot/estado no motor + licitação ativa
+            montar()
+            document.body.appendChild(LIC.janEl)
+            LIC.janEl.classList.add('jan-on')
+            irPara('checklist') // etapas sequenciais: começa no checklist
+          }
+
+          function montar() {
+            var j = document.createElement('div')
+            j.id = 'janLicitacao'
+            j.className = 'jan'
+            j.setAttribute('role', 'dialog')
+            j.setAttribute('aria-modal', 'true')
+            j.innerHTML =
+              '<div class="jan-caixa">' +
+              '<div class="jan-topo"><div><b>' +
+              escJ(LIC.nome) +
+              '</b><br><small style="color:var(--txt2)">' +
+              'estado salvo ' +
+              dataJ(LIC.jan.salvoEm) +
+              (LIC.jan.salvoPor ? ' por ' + escJ(LIC.jan.salvoPor) : '') +
+              '</small></div>' +
+              '<button class="act ghost sm" id="janFechar" aria-label="Fechar janela da licitação">Fechar ✕</button></div>' +
+              '<div class="jan-etapas">' +
+              '<button class="act ghost sm jan-etapa" data-jan-etapa="checklist">1 · CHECKLIST</button>' +
+              '<button class="act ghost sm jan-etapa" data-jan-etapa="edital">2 · EDITAL</button>' +
+              '<button class="act ghost sm jan-etapa" data-jan-etapa="parametros">3 · PARÂMETROS</button>' +
+              '<button class="act ghost sm jan-etapa" data-jan-etapa="disputa">4 · DISPUTA</button>' +
+              '</div>' +
+              '<div id="janCorpo"></div>' +
+              '</div>'
+            LIC.janEl = j
+            j.querySelector('#janFechar').addEventListener('click', fechar)
+            j.querySelectorAll('.jan-etapa').forEach(function (b) {
+              b.addEventListener('click', function () {
+                mostrarEtapa(b.dataset.janEtapa)
+              })
+            })
+            mostrarEtapa('checklist')
+          }
+
+          function fechar() {
+            if (LIC.janEl) LIC.janEl.remove()
+            LIC.janEl = null
+          }
+
+          function marcarEtapa(e) {
+            LIC.janEl.querySelectorAll('.jan-etapa').forEach(function (b) {
+              b.classList.toggle('on', b.dataset.janEtapa === e)
+            })
+          }
+
+          function mostrarEtapa(e) {
+            if (!LIC.janEl) return
+            LIC.jan.etapa = e
+            marcarEtapa(e)
+            var c = LIC.janEl.querySelector('#janCorpo')
+            if (e === 'checklist') etapaChecklist(c)
+            else if (e === 'edital') etapaEdital(c)
+            else if (e === 'parametros') etapaParametros(c)
+            else if (e === 'disputa') etapaDisputa(c)
+          }
+
+          /* ---- etapa CHECKLIST (os mesmos itens da aba 2) ---- */
+          function etapaChecklist(c) {
+            var ck = LIC.jan.checklist
+            var html = ''
+            CHECKLIST.forEach(function (g) {
+              html += '<div class="chk-grupo"><h3>' + escJ(g.g) + '</h3>'
+              g.itens.forEach(function (it) {
+                var feito = !!ck[it[0]]
+                html +=
+                  '<label class="chk' +
+                  (feito ? ' feito' : '') +
+                  '"><input type="checkbox" data-ck="' +
+                  escJ(it[0]) +
+                  '"' +
+                  (feito ? ' checked' : '') +
+                  '><span class="ctxt"><b>' +
+                  escJ(it[1]) +
+                  '</b><span>' +
+                  escJ(it[2]) +
+                  '</span></span></label>'
+              })
+              html += '</div>'
+            })
+            html +=
+              '<div class="row" style="margin-top:12px"><button class="act" id="janCkOk">Concluir CHECKLIST → seguir para o EDITAL</button></div>'
+            c.innerHTML = html
+            c.querySelectorAll('input[data-ck]').forEach(function (inp) {
+              inp.addEventListener('change', function () {
+                if (inp.checked) LIC.jan.checklist[inp.dataset.ck] = true
+                else delete LIC.jan.checklist[inp.dataset.ck]
+                inp.closest('.chk').classList.toggle('feito', inp.checked)
+              })
+            })
+            c.querySelector('#janCkOk').addEventListener('click', function () {
+              mostrarEtapa('edital')
+            })
+          }
+
+          /* ---- etapa EDITAL (dados lidos do PDF, editáveis) ---- */
+          function etapaEdital(c) {
+            var d = LIC.jan.editalDados
+            c.innerHTML =
+              '<h3>Dados do edital</h3>' +
+              '<div class="grid g2" style="margin-top:8px">' +
+              '<div style="grid-column:1/-1"><label for="janObjeto">Objeto da obra/licitação</label>' +
+              '<input id="janObjeto" autocomplete="off" value="' +
+              escJ(d.objeto || '') +
+              '"></div>' +
+              '<div><label for="janCidade">Cidade/UF</label>' +
+              '<input id="janCidade" autocomplete="off" value="' +
+              escJ(d.cidade || '') +
+              '"></div>' +
+              '<div><label for="janValor">Valor estimado (R$)</label>' +
+              '<input id="janValor" class="money" inputmode="decimal" value="' +
+              escJ(d.valor > 0 ? fmt(d.valor) : '') +
+              '"></div>' +
+              '<div><label for="janPisoPct">Piso econômico interno — % do valor estimado</label>' +
+              '<input id="janPisoPct" type="number" min="1" max="100" step="0.5" value="' +
+              escJ(d.pisoPct || 85) +
+              '"></div>' +
+              '</div>' +
+              '<div class="row" style="margin-top:12px">' +
+              '<button class="act ghost sm" id="janEdVoltar">← Voltar ao CHECKLIST</button>' +
+              '<button class="act" id="janEdOk">Concluir EDITAL → seguir para PARÂMETROS</button></div>'
+            c.querySelector('#janEdVoltar').addEventListener('click', function () {
+              mostrarEtapa('checklist')
+            })
+            c.querySelector('#janEdOk').addEventListener('click', function () {
+              d.objeto = c.querySelector('#janObjeto').value.trim()
+              d.cidade = c.querySelector('#janCidade').value.trim()
+              var x = parseInput((c.querySelector('#janValor').value || '').trim())
+              d.valor = x && x > 0 ? x : null
+              var p = parseFloat(String(c.querySelector('#janPisoPct').value).replace(',', '.'))
+              d.pisoPct = isNaN(p) ? 85 : Math.max(1, Math.min(100, p))
+              mostrarEtapa('parametros')
+            })
+          }
+
+          /* ---- etapa PARAMETROS (valor licitado, orçamento, intervalo, piso) ---- */
+          function etapaParametros(c) {
+            var p = LIC.jan.parametros
+            c.innerHTML =
+              '<h3>Parâmetros da disputa</h3>' +
+              '<div class="grid g2" style="margin-top:8px">' +
+              '<div><label for="janInicial">Valor licitado (R$)</label>' +
+              '<input id="janInicial" class="money destaque" inputmode="decimal" value="' +
+              escJ(p.inicial > 0 ? fmt(p.inicial) : '') +
+              '"></div>' +
+              '<div><label for="janOrcamento">Orçamento estimado (R$)</label>' +
+              '<input id="janOrcamento" class="money" inputmode="decimal" value="' +
+              escJ(p.orcamento > 0 ? fmt(p.orcamento) : '') +
+              '"></div>' +
+              '<div><label for="janInterv">Intervalo mínimo entre lances (R$)</label>' +
+              '<input id="janInterv" class="money" inputmode="decimal" value="' +
+              escJ(p.interv > 0 ? fmt(p.interv) : '') +
+              '"></div>' +
+              '<div><label for="janPiso">Piso interno (R$)</label>' +
+              '<input id="janPiso" class="money" inputmode="decimal" value="' +
+              escJ(p.piso > 0 ? fmt(p.piso) : '') +
+              '"></div>' +
+              '</div>' +
+              '<div class="hint" style="margin-top:8px">Sem intervalo não há cálculo; sem orçamento não há alerta de 75% e 85%.</div>' +
+              '<div class="row" style="margin-top:12px">' +
+              '<button class="act ghost sm" id="janParVoltar">← Voltar ao EDITAL</button>' +
+              '<button class="act" id="janParOk">Concluir PARÂMETROS → abrir DISPUTA</button></div>'
+            c.querySelector('#janParVoltar').addEventListener('click', function () {
+              mostrarEtapa('edital')
+            })
+            c.querySelector('#janParOk').addEventListener('click', function () {
+              var le = function (id) {
+                var x = parseInput((c.querySelector(id).value || '').trim())
+                return x && x > 0 ? x : 0
+              }
+              p.inicial = le('#janInicial')
+              p.orcamento = le('#janOrcamento')
+              p.interv = le('#janInterv')
+              p.piso = le('#janPiso')
+              /* o motor usa ESTES valores na aba Disputa (cronômetros) */
+              S.inicial = p.inicial
+              S.orcamento = p.orcamento
+              S.interv = p.interv
+              S.piso = p.piso
+              if (p.inicial > 0 && p.pisoPct != null)
+                S.piso = p.piso || (p.inicial * p.pisoPct) / 100
+              if (p.orcamento > 0 && !S.piso && LIC.jan.editalDados.pisoPct != null)
+                S.piso = (p.orcamento * LIC.jan.editalDados.pisoPct) / 100
+              save()
+              render()
+              EST_ETAPAS[LIC.id] = 'disputa'
+              /* finalizar Parâmetros abre a etapa DISPUTA */
+              mostrarEtapa('disputa')
+            })
+          }
+
+          /* ---- etapa DISPUTA: usa a aba existente (cronômetros) ---- */
+          function etapaDisputa(c) {
+            c.innerHTML =
+              '<div class="alerta a-info">A disputa acontece na aba <b>5 · Disputa</b>, com os cronômetros de lances. ' +
+              'Ao finalizar, volte aqui e clique em <b>💾 SALVAR DISPUTA</b> para gravar o resultado para toda a equipe.</div>' +
+              '<div class="row" style="margin-top:12px">' +
+              '<button class="act ghost sm" id="janDVoltar">← Voltar aos PARÂMETROS</button>' +
+              '<button class="act" id="janDIr">Abrir a disputa (aba 5 · Disputa)</button></div>' +
+              '<div class="row" style="margin-top:10px">' +
+              '<button class="act" id="janDSalvar" style="background:linear-gradient(150deg,#1c4fd8,#163da8);font-size:14px;padding:13px 20px">💾 SALVAR DISPUTA</button>' +
+              '</div>' +
+              '<div id="janDResumo" style="margin-top:10px"></div>'
+            var res = c.querySelector('#janDResumo')
+            var r = resumoRodadas(S.rodadas || [])
+            if (r && r.rodadas)
+              res.innerHTML =
+                '<b>' +
+                r.rodadas +
+                ' rodada(s)</b> registradas nesta sessão · nosso último lance ' +
+                money0(r.menorNosso) +
+                ' · resultado ' +
+                escJ(lerEstadoAtual().disputa.resultado || 'não classificado')
+            else
+              res.innerHTML =
+                '<span style="color:var(--txt2)">Nenhuma rodada registrada ainda na aba Disputa.</span>'
+            c.querySelector('#janDVoltar').addEventListener('click', function () {
+              mostrarEtapa('parametros')
+            })
+            c.querySelector('#janDIr').addEventListener('click', function () {
+              fechar()
+              irPara('disputa')
+            })
+            c.querySelector('#janDSalvar').addEventListener('click', function () {
+              salvarDisputaCompartilhada('')
+              res.innerHTML =
+                '<b style="color:var(--ok)">✓ Disputa salva no servidor.</b> Equipe inteira vê no Painel Histórico e Acompanhamento.'
+            })
+          }
+
+          /* exposto para os handlers internos do app */
+          window.__janelaLicitacaoAbrir = abrirJanelaLicitacao
+        })()
+        /* o botão "Abrir" do card compartilhado usa a janela da licitação;
+           se o módulo da janela não carregou, abre direto na aba checklist */
+        function abrirJanelaLicitacao(id) {
+          if (typeof window.__janelaLicitacaoAbrir === 'function') window.__janelaLicitacaoAbrir(id)
+          else {
+            abrirCompartilhada(id)
+            irPara('checklist')
+          }
+        }
+        /* ---- PAINEL HISTÓRICO E ACOMPANHAMENTO: disputas salvas por TODOS os
+           usuários do servidor (modo ERP), via planner.disputas.lista ---- */
+        var COMP_DISPUTAS = []
+        function renderPainelDisputas() {
+          var el = $('painelDisputas')
+          if (!el) return
+          if (!COMP_DISPUTAS.length) {
+            el.innerHTML =
+              '<div class="alerta a-info">Nenhuma disputa salva ainda. Ao finalizar uma sessão, clique em ' +
+              '<b>💾 SALVAR DISPUTA</b> (aba Disputa) — ela aparece aqui para toda a equipe.</div>'
+            return
+          }
+          el.innerHTML =
+            '<div style="overflow-x:auto"><table style="min-width:900px"><thead><tr>' +
+            '<th>Quando</th><th>Licitação</th><th>Situada em</th><th>Salva por</th><th>Etapa</th><th>Resultado</th><th>Rodadas</th><th>Nosso lance</th>' +
+            '</tr></thead><tbody>' +
+            COMP_DISPUTAS.map(function (r) {
+              var st = r.estado && typeof r.estado === 'object' ? r.estado : null
+              var res = st && st.disputa ? st.disputa.resultado || '' : ''
+              var rod = st && st.disputa && st.disputa.resumo ? st.disputa.resumo.rodadas : null
+              var nos = st && st.disputa && st.disputa.resumo ? st.disputa.resumo.menorNosso : null
+              return (
+                '<tr><td style="white-space:nowrap">' +
+                dataJ(r.salvoEm || r.updated) +
+                '</td><td><b>' +
+                esc(r.licitacao || '—') +
+                '</b></td><td>' +
+                esc(r.salvaPor || '—') +
+                (r.salvaPorEmail ? '<br><small>' + esc(r.salvaPorEmail) + '</small>' : '') +
+                '</td><td>' +
+                '<span class="tag t-ok">' +
+                esc((st && st.etapa) || 'disputa') +
+                '</span></td><td>' +
+                esc(res || 'não classificado') +
+                '</td><td class="num">' +
+                (rod != null ? rod : '—') +
+                '</td><td class="num">' +
+                (nos != null ? money0(nos) : '—') +
+                '</td></tr>'
+              )
+            }).join('') +
+            '</tbody></table></div>'
+        }
+        /* grava o estado completo da licitação ativa no SERVIDOR (todos veem)
+           e registra o evento na auditoria compartilhada */
+        function salvarDisputaCompartilhada(resultado) {
+          var id = idLicitacaoAtiva()
+          if (!id) {
+            alert('Nenhuma licitação ativa para salvar a disputa.')
+            return
+          }
+          var nome = nomeLicitacaoAtiva() || '(sem licitação)'
+          EST_ETAPAS[id] = 'disputa'
+          if (resultado === 'VENCEDOR') {
+            var h = lerHist()
+            if (h.length && !h[0].resultado) h[0].resultado = 'Vencedor'
+            gravarHist(h)
+          }
+          sincronizarEstadoCompartilhado()
+          regAud(
+            'Disputa',
+            resultado === 'VENCEDOR' ? 'Vitória registrada' : 'Salvou disputa compartilhada',
+            resultado || '',
+          )
+          if (resultado === 'VENCEDOR')
+            postParent('planner.evento', {
+              evento: {
+                id: Date.now() + '_v',
+                quando: new Date().toISOString(),
+                quem: lerAudQuem() || '—',
+                licitacao: nome,
+                local: 'Disputa',
+                acao: 'Vencedor registrado',
+                detalhe: '',
+              },
+            })
+        }
 
         function renderInicio() {
           // manual
