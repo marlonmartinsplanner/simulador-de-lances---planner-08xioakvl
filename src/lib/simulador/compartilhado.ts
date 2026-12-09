@@ -254,6 +254,21 @@ export function iniciarCompartilhado({
     }
   }
 
+  async function carregarEstado(licId: string) {
+    try {
+      const reg = await colecLics().getFirstListItem<RegistroLic>(`lic_id="${licId}"`)
+      enviar({
+        tipo: 'planner.licitacao.estado',
+        lic_id: reg.lic_id,
+        nome: reg.nome,
+        estado: reg.estado ?? null,
+        criadaPor: reg.criada_por,
+      })
+    } catch {
+      // Sem registro ainda (licitação só local): nada a aplicar.
+    }
+  }
+
   function agendarSalvar(raw: unknown) {
     const lic = normalizarLic(raw)
     if (!lic) return
@@ -306,20 +321,7 @@ export function iniciarCompartilhado({
         // planner.licitacao.estado e o HTML aplica o conteúdo das abas.
         const licId = texto(d.lic_id, 80)
         if (!ID_VALIDO.test(licId)) break
-        try {
-          const reg = await colecLics().getFirstListItem<RegistroLic>(
-            `lic_id="${licId}"`,
-          )
-          enviar({
-            tipo: 'planner.licitacao.estado',
-            lic_id: reg.lic_id,
-            nome: reg.nome,
-            estado: reg.estado ?? null,
-            criadaPor: reg.criada_por,
-          })
-        } catch {
-          // Sem registro ainda (licitação só local): nada a aplicar.
-        }
+        void carregarEstado(licId)
         break
       }
       case 'planner.licitacao.excluir':
