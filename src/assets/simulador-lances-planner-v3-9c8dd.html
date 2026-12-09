@@ -6722,7 +6722,9 @@
             lic: { id: alvo.id, nome: alvo.nome, criadaEm: alvo.criadaEm, snapshot: alvo.snapshot },
           })
         }
-        /* abre uma licitação da equipe: traz a versão compartilhada para este navegador */
+        /* abre uma licitação da equipe: traz a versão compartilhada para este
+           navegador e pede ao React o ESTADO completo (checklist/edital/
+           parâmetros/etapa) gravado no servidor — não mais o do navegador */
         function abrirCompartilhada(id) {
           var rem = null
           COMP_LISTA.forEach(function (l) {
@@ -6759,6 +6761,54 @@
           renderChecklistAba()
           renderInicio()
           irPara('inicio')
+          sincronizarCompartilhada(id)
+          postParent('planner.licitacao.carregar', { lic_id: id })
+        }
+        /* aplica o estado completo recebido do servidor na licitação ativa */
+        function aplicarEstadoCompartilhado(estado) {
+          if (!estado || typeof estado !== 'object') return
+          var e = estado.etapa
+          if (e !== 'checklist' && e !== 'edital' && e !== 'parametros' && e !== 'disputa') return
+          try {
+            if (estado.checklist) localStorage.setItem(CHK, JSON.stringify(estado.checklist))
+          } catch (ex) {}
+          try {
+            if (estado.editalDados) localStorage.setItem(EDIT, JSON.stringify(estado.editalDados))
+          } catch (ex) {}
+          try {
+            if (estado.parametros) localStorage.setItem(PAR, JSON.stringify(estado.parametros))
+          } catch (ex) {}
+          try {
+            if (estado.etapa) localStorage.setItem(ETAPA, JSON.stringify(estado.etapa))
+          } catch (ex) {}
+          try {
+            if (estado.disputa) localStorage.setItem(DISPUTA, JSON.stringify(estado.disputa))
+          } catch (ex) {}
+          regAud('Início', 'Carregou estado compartilhado', 'etapa: ' + e)
+          render()
+          renderChecklistAba()
+          irPara(e)
+        }
+        /* salva o estado completo da licitação ativa (checklist/edital/
+           parâmetros/etapa/disputa) junto com o registro compartilhado */
+        function sincronizarEstadoCompartilhado() {
+          var id = idLicitacaoAtiva()
+          if (!id) return
+          var alvo = null
+          lerLics().forEach(function (l) {
+            if (l.id === id) alvo = l
+          })
+          if (!alvo) return
+          sincronizarCompartilhada(id)
+          postParent('planner.licitacao.salvar', {
+            lic: {
+              id: alvo.id,
+              nome: alvo.nome,
+              criadaEm: alvo.criadaEm,
+              snapshot: alvo.snapshot,
+              estado: lerEstadoAtual(),
+            },
+          })
         }
         /* pede a exclusão para toda a equipe; a lista se atualiza pelo tempo real */
         function excluirCompartilhada(id) {

@@ -9,6 +9,11 @@ import type { UsuarioPlanner } from '@/pages/TelaLogin'
  * `sim_licitacoes` e `sim_auditoria`, sempre com a sessão do usuário logado
  * (regras: somente usuários autenticados).
  *
+ * O campo `estado` de sim_licitacoes guarda o CONTEÚDO completo das abas por
+ * licitação (checklist marcado, dados do edital, parâmetros e etapa atual) —
+ * é ele que faz dois usuários verem a mesma licitação igual, em vez de cada um
+ * ver o que está no próprio navegador.
+ *
  * Tempo real: subscrição SSE nas duas coleções. Se ela cair, a recarga por
  * intervalo e ao focar a janela mantém a lista atualizada.
  */
@@ -24,6 +29,7 @@ interface RegistroLic {
   lic_id: string
   nome: string
   snapshot: unknown
+  estado: unknown
   criada_em: string
   criada_por: string
   criada_por_email: string
@@ -46,6 +52,7 @@ interface LicEntrada {
   nome: string
   criadaEm: string
   snapshot: unknown
+  estado?: unknown
 }
 
 function eDicionario(v: unknown): v is Dicionario {
@@ -54,6 +61,10 @@ function eDicionario(v: unknown): v is Dicionario {
 
 function texto(v: unknown, max: number): string {
   return typeof v === 'string' ? v.slice(0, max) : ''
+}
+
+function numero(v: unknown): number | null {
+  return typeof v === 'number' && isFinite(v) ? v : null
 }
 
 function gerarId(): string {
@@ -69,7 +80,13 @@ function normalizarLic(raw: unknown): LicEntrada | null {
   const id = texto(raw.id, 80)
   const nome = texto(raw.nome, 300).trim()
   if (!ID_VALIDO.test(id) || !nome) return null
-  return { id, nome, criadaEm: texto(raw.criadaEm, 40), snapshot: raw.snapshot ?? null }
+  return {
+    id,
+    nome,
+    criadaEm: texto(raw.criadaEm, 40),
+    snapshot: raw.snapshot ?? null,
+    estado: raw.estado ?? null,
+  }
 }
 
 /**
@@ -85,8 +102,8 @@ export function iniciarCompartilhado({
 }): () => void {
   let ativo = true
   const pendentes = new Map<string, ReturnType<typeof setTimeout>>()
-  // Última versão (nome + snapshot) enviada por licitação: evita gravar de novo
-  // quando o simulador chama salvar sem nenhuma mudança real.
+  // Última versão (nome + snapshot + estado) enviada por licitação: evita
+  // gravar de novo quando o simulador chama salvar sem nenhuma mudança real.
   const ultimoEnviado = new Map<string, string>()
   const colecLics = () => pb.collection('sim_licitacoes')
   const colecAud = () => pb.collection('sim_auditoria')
@@ -116,6 +133,7 @@ export function iniciarCompartilhado({
           criadaPor: r.criada_por,
           criadaPorEmail: r.criada_por_email,
           snapshot: r.snapshot,
+          estado: r.estado,
         })),
       })
     } catch {
@@ -140,6 +158,34 @@ export function iniciarCompartilhado({
           detalhe: r.detalhe,
         })),
       })
+      // Painel Histórico e Acompanhamento compartilhado: disputas salvas por
+      // qualquer usuário, com quem salvou e a data.
+      const disputas = pagina.items
+        .filter((r) => r.acao === 'Salvou disputa da licitação')
+        .slice(0, 200)
+        .map((r) => {
+          let valorPlanejado: number | null = null
+          let resultado = ''
+          if (eDicionario(r.detalhe)) {
+            // detalhe chega como texto; o HTML decodifica o payload em JSON
+            try {
+              const p = JSON.parse(String(r.detalhe)) as Dicionario
+              valorPlanejado = numero(p.valorPlanejado)
+              resultado = texto(p.resultado, 40)
+            } catch {
+              // detalhe antigo (texto livre): fica sem valor no painel
+            }
+          }
+          return {
+            quando: r.quando,
+            quem: r.quem,
+            email: r.email,
+            licitacao: r.licitacao,
+            resultado,
+            valorPlanejado,
+          }
+        })
+      enviar({ tipo: 'planner.disputas.lista', disputas })
     } catch {
       // Sem rede ou sessão: a próxima recarga tenta de novo.
     }
@@ -167,7 +213,7 @@ export function iniciarCompartilhado({
   }
 
   async function salvarLic(lic: LicEntrada) {
-    const chave = JSON.stringify([lic.nome, lic.snapshot])
+    const chave = JSON.stringify([lic.nome, lic.snapshot, lic.estado])
     if (ultimoEnviado.get(lic.id) === chave) return
     try {
       let existente: RegistroLic | null = null
@@ -177,12 +223,17 @@ export function iniciarCompartilhado({
         if (!ehNaoEncontrado(e)) throw e
       }
       if (existente) {
-        await colecLics().update(existente.id, { nome: lic.nome, snapshot: lic.snapshot })
+        await colecLics().update(existente.id, {
+          nome: lic.nome,
+          snapshot: lic.snapshot,
+          estado: lic.estado ?? null,
+        })
       } else {
         await colecLics().create({
           lic_id: lic.id,
           nome: lic.nome,
           snapshot: lic.snapshot,
+          estado: lic.estado ?? null,
           criada_em: lic.criadaEm,
           criada_por: usuario.nome.slice(0, 200),
           criada_por_email: usuario.email.slice(0, 200),
@@ -197,6 +248,7 @@ export function iniciarCompartilhado({
       }
       ultimoEnviado.set(lic.id, chave)
       void listarLics()
+      void listarAud()
     } catch {
       // Falha de rede: a próxima alteração da licitação tenta de novo.
     }
@@ -248,6 +300,28 @@ export function iniciarCompartilhado({
       case 'planner.licitacao.salvar':
         agendarSalvar(d.lic)
         break
+      case 'planner.licitacao.carregar': {
+        // HTML pede o estado completo de uma licitação: devolve direto do
+        // servidor (getFirstListItem por lic_id). A resposta chega como
+        // planner.licitacao.estado e o HTML aplica o conteúdo das abas.
+        const licId = texto(d.lic_id, 80)
+        if (!ID_VALIDO.test(licId)) break
+        try {
+          const reg = await colecLics().getFirstListItem<RegistroLic>(
+            `lic_id="${licId}"`,
+          )
+          enviar({
+            tipo: 'planner.licitacao.estado',
+            lic_id: reg.lic_id,
+            nome: reg.nome,
+            estado: reg.estado ?? null,
+            criadaPor: reg.criada_por,
+          })
+        } catch {
+          // Sem registro ainda (licitação só local): nada a aplicar.
+        }
+        break
+      }
       case 'planner.licitacao.excluir':
         void excluirLic(texto(d.lic_id, 80))
         break
