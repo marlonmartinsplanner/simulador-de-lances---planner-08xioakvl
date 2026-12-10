@@ -12838,21 +12838,15 @@
             }, 4000)
           }
 
-          /* abre a janela da licitação compartilhada clicada */
+          /* abre a janela da licitação compartilhada clicada (v0.0.78).
+             SEMPRE pergunta o estado ao servidor antes de abrir — o mesmo
+             mecanismo da 0.0.77. A lista local (COMP_LISTA) serve só para
+             exibir os cards: pode estar vazia (recarregou agora) ou desa-
+             tualizada, e nunca decide mais se a licitação existe. O alerta
+             "Esta licitação não está mais na lista compartilhada." só sai
+             quando o SERVIDOR responde existe:false (registro excluído);
+             sem resposta em 4s (rede), o aviso é "tente de novo". */
           function abrirJanelaLicitacao(id) {
-            var lic = null
-            COMP_LISTA.forEach(function (l) {
-              if (l.id === id) lic = l
-            })
-            if (lic) {
-              abrirJanelaComEstado(
-                id,
-                lic,
-                lic.estado && typeof lic.estado === 'object' ? lic.estado : null,
-              )
-              return
-            }
-            /* fora da lista local: pergunta ao servidor antes de desistir */
             abrirJanelaPendente(id)
           }
 
