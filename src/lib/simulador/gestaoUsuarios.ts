@@ -7,7 +7,8 @@ import type { UsuarioPlanner } from '@/pages/TelaLogin'
  * O HTML envia { tipo: 'planner.usuarios.*' } por postMessage; esta ponte fala
  * com a rota SIGNED do servidor (/backend/v1/usuarios/gestao — hooks
  * gestao-usuarios.pb.js e gestao-excluir-usuario.pb.js, que validam is_master
- * NO SERVIDOR em TODAS as ações: listar, salvar, bloquear e excluir).
+ * NO SERVIDOR em TODAS as ações: listar, salvar, bloquear, excluir e
+ * redefinir-senha (senha nunca volta na resposta nem no log).
  *
  * Confirmação honesta: "salvo" só volta depois da resposta 200 real do
  * servidor — erro chega como planner.usuarios.erro com mensagem em português.
@@ -156,6 +157,20 @@ export function iniciarGestaoUsuarios({
     }
   }
 
+  async function redefinirSenha(d: Dicionario) {
+    const id = texto(d.usuario_id, 80)
+    const senha = texto(d.nova_senha, 128)
+    if (!ID_VALIDO.test(id) || !senha) return
+    try {
+      // v0.0.87: mesma rota assinada das outras ações — o servidor valida
+      // is_master de novo e exige mín. 8 caracteres com letra e número.
+      await rotaGestao({ acao: 'redefinir-senha', usuario_id: id, nova_senha: senha })
+      enviar({ tipo: 'planner.usuarios.senha-redefinida', usuario_id: id })
+    } catch (e) {
+      enviar({ tipo: 'planner.usuarios.erro', erro: mensagemErro(e), usuario_id: id })
+    }
+  }
+
   async function excluir(id: string) {
     if (!ID_VALIDO.test(id)) return
     try {
@@ -187,6 +202,9 @@ export function iniciarGestaoUsuarios({
         break
       case 'planner.usuarios.excluir':
         void excluir(texto(d.usuario_id, 80))
+        break
+      case 'planner.usuarios.redefinir-senha':
+        void redefinirSenha(d)
         break
       /* o HTML pede de novo o perfil (handshake pós-carregamento do iframe) */
       case 'planner.usuarios.quem':

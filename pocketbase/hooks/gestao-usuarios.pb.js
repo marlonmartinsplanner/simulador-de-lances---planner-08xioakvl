@@ -6,6 +6,7 @@
  *   { acao: 'salvar',  usuario_id, pode_ler, pode_editar, pode_cadastrar, pode_excluir }
  *   { acao: 'bloquear', usuario_id, bloqueado }
  *   { acao: 'excluir', usuario_id }
+ *   { acao: 'redefinir-senha', usuario_id, nova_senha }
  *
  * SEGURANÇA: $apis.requireAuth() na rota E verificação de is_master AQUI
  * (nunca confiar só no frontend) — cobre TODAS as ações, inclusive a exclusão
@@ -182,6 +183,77 @@ routerAdd(
       console.log(
         '[gestao-usuarios] excluir ok -> ' +
           emailAlvoX +
+          ' (master: ' +
+          String(mestre.email()) +
+          ')',
+      )
+      e.json(200, { ok: true })
+      e.next()
+      return
+    }
+
+    if (acao === 'redefinir-senha') {
+      var alvoIdS = String(corpo['usuario_id'] || '').trim()
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(alvoIdS)) {
+        throw new ApiError(400, 'Usuário inválido.')
+      }
+      /* v0.0.87: o master PODE redefinir a própria senha por aqui (a UI
+         esconde o botão na própria linha por simplicidade, mas o servidor
+         não bloqueia — decidido no pedido da funcionalidade). */
+      var alvoS = null
+      try {
+        alvoS = e.app.findRecordById('users', alvoIdS)
+      } catch (_) {
+        alvoS = null
+      }
+      if (!alvoS) {
+        throw new ApiError(404, 'Conta não encontrada (pode ter sido excluída).')
+      }
+      var novaSenha = String(corpo['nova_senha'] || '')
+      /* mesmo padrão do cadastro (TelaLogin): mín. 8 caracteres — o
+         setPassword do PocketBase exige 8+; letra e número são reforço
+         acordado na especificação. */
+      if (novaSenha.length < 8) {
+        throw new ApiError(400, 'A nova senha deve ter no mínimo 8 caracteres.')
+      }
+      if (!/[A-Za-z]/.test(novaSenha) || !/[0-9]/.test(novaSenha)) {
+        throw new ApiError(400, 'A nova senha deve ter letras e números.')
+      }
+      try {
+        alvoS.setPassword(novaSenha)
+      } catch (errSenha) {
+        console.log('[gestao-usuarios] setPassword recusou: ' + String(errSenha))
+        throw new ApiError(400, 'A nova senha não passou na validação do servidor.')
+      }
+      try {
+        e.app.save(alvoS)
+      } catch (errSaveS) {
+        console.log('[gestao-usuarios] falha ao gravar nova senha: ' + String(errSaveS))
+        throw new ApiError(500, 'Não foi possível gravar a nova senha. Tente de novo.')
+      }
+      var emailAlvoS = String(alvoS.email() || '')
+      var nomeAlvoS = String(alvoS.get('name') || '')
+      try {
+        var audS = new Record(e.app.findCollectionByNameOrId('sim_auditoria'))
+        audS.set(
+          'evento_id',
+          'res_' + new Date().getTime() + '_' + Math.floor(Math.random() * 100000),
+        )
+        audS.set('quando', new Date().toISOString())
+        audS.set('quem', String(mestre.get('name') || ''))
+        audS.set('email', String(mestre.email() || ''))
+        audS.set('licitacao', '—')
+        audS.set('local', 'Gestão de usuários')
+        audS.set('acao', 'Redefiniu senha de usuário')
+        /* NUNCA grava a senha — só quem teve a senha trocada */
+        audS.set('detalhe', String(nomeAlvoS) + ' <' + String(emailAlvoS) + '>')
+        e.app.save(audS)
+      } catch (_) {
+        /* auditoria é o melhor esforço: a redefinição em si já valeu */
+      }
+      console.log(
+        '[gestao-usuarios] redefinir-senha ok -> ' +
+          emailAlvoS +
           ' (master: ' +
           String(mestre.email()) +
           ')',

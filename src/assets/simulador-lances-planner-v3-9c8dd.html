@@ -13954,6 +13954,7 @@
         window.__PERFIL = PERFIL
         var PEND_SALVA = null
         var PEND_BLOQ = null
+        var PEND_SENHA = null
         var PEDINDO = false
 
         function esc(s) {
@@ -14014,6 +14015,7 @@
         function limparPendentes() {
           PEND_SALVA = null
           PEND_BLOQ = null
+          PEND_SENHA = null
         }
 
         function renderUsuarios() {
@@ -14058,7 +14060,10 @@
                 '</button> ' +
                 '<button class="act ghost sm" data-usu-excluir="' +
                 esc(u.id) +
-                '" title="Excluir a conta permanentemente">Excluir</button>'
+                '" title="Excluir a conta permanentemente">Excluir</button> ' +
+                '<button class="act ghost sm" data-usu-senha="' +
+                esc(u.id) +
+                '" title="Definir uma nova senha para esta conta">🔑 Redefinir senha</button>'
             return (
               '<tr' +
               (u.bloqueado ? ' style="opacity:.65"' : '') +
@@ -14151,6 +14156,47 @@
               post({ tipo: PREFIXO + 'excluir', usuario_id: u.id })
             })
           })
+
+          /* v0.0.87 — Redefinir senha: o master digita a nova senha DUAS vezes
+             (prompt nativo, exigindo que batam); envia pela ponte e só mostra
+             "✓" na confirmação real do servidor. A própria linha do master não
+             tem o botão (o servidor aceita a própria conta mesmo assim). */
+          tb.querySelectorAll('button[data-usu-senha]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var u = porId(b.getAttribute('data-usu-senha'))
+              if (!u || u.id === EU_ID) return
+              var s1 = prompt(
+                'Redefinir a senha de "' +
+                  (u.nome || u.email) +
+                  '"?\n\nDigite a NOVA senha (mínimo 8 caracteres, com letras e números):',
+              )
+              if (s1 === null) return
+              s1 = String(s1)
+              if (s1.length < 8 || !/[A-Za-z]/.test(s1) || !/[0-9]/.test(s1)) {
+                aviso('✗ A nova senha deve ter no mínimo 8 caracteres, com letras e números.', true)
+                return
+              }
+              var s2 = prompt('Confirme a nova senha (digite de novo):')
+              if (s2 === null) return
+              if (s2 !== s1) {
+                aviso('✗ As duas senhas digitadas não conferem. Tente de novo.', true)
+                return
+              }
+              PEND_SENHA = u.id
+              b.disabled = true
+              b.textContent = '⏳ Redefinindo…'
+              aviso('Redefinindo senha de ' + (u.nome || u.email) + '…')
+              post({ tipo: PREFIXO + 'redefinir-senha', usuario_id: u.id, nova_senha: s1 })
+              window.setTimeout(function () {
+                if (PEND_SENHA === u.id) {
+                  PEND_SENHA = null
+                  b.disabled = false
+                  b.textContent = '🔑 Redefinir senha'
+                  aviso('O servidor não confirmou a redefinição (rede?). Tente de novo.', true)
+                }
+              }, 6000)
+            })
+          })
         }
 
         /* respostas da ponte React (gestao-usuarios.pb.js no servidor) */
@@ -14177,6 +14223,19 @@
           } else if (sub === 'excluido') {
             limparPendentes()
             aviso('✓ Conta excluída.')
+          } else if (sub === 'senha-redefinida') {
+            limparPendentes()
+            /* devolve o(s) botão(ões) ao normal sem esperar o timeout nem
+               recarregar a lista (que apagaria este aviso) */
+            var tbS = $('gestTbody')
+            if (tbS)
+              tbS.querySelectorAll('button[data-usu-senha]').forEach(function (bs) {
+                if (bs.disabled) {
+                  bs.disabled = false
+                  bs.textContent = '🔑 Redefinir senha'
+                }
+              })
+            aviso('✓ Senha redefinida. Informe a nova senha ao usuário.')
           } else if (sub === 'erro') {
             limparPendentes()
             aviso('✗ ' + (d.erro || 'Falha na gestão de usuários.'), true)
