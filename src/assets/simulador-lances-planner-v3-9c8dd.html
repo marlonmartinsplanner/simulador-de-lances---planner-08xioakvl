@@ -35,6 +35,21 @@
         --info: #1f4e79;
         --infobg: #dbe9f7;
       }
+      /* v0.0.86 — A aba "Gestão de usuários" (data-p="usuarios") fica OCULTA por
+         padrão e só aparece com body.eh-master (adicionado pela ponte React
+         quando o servidor confirma is_master=true). A regra morre aqui NO
+         TOPO do <head>, antes de qualquer HTML existir: o documento é escrito
+         por doc.write num iframe e é renderizado por partes — uma regra de
+         esconder colocada no FIM do arquivo só valeria depois de todo o corpo
+         parseado, e a aba aparecia (em flash) para usuários que NÃO são master.
+         Nenhum código adiciona a classe eh-master por outra via: o único
+         toggle vive no script do painel (planner.usuarios.perfil). */
+      #bar button[data-p='usuarios'] {
+        display: none;
+      }
+      body.eh-master #bar button[data-p='usuarios'] {
+        display: inline-block;
+      }
       * {
         box-sizing: border-box;
       }
@@ -13882,16 +13897,12 @@
     </script>
 
     <style>
-      /* v0.0.84 — Gestão de usuários: aba só para o master e defesa dupla por
-         permissão. As classes do <body> são aplicadas quando a ponte envia
-         planner.usuarios.perfil e valem também para botões criados depois
-         (listas re-renderizadas), sem mexer no JS das abas existentes. */
-      #bar button[data-p='usuarios'] {
-        display: none;
-      }
-      body.eh-master #bar button[data-p='usuarios'] {
-        display: inline-block;
-      }
+      /* v0.0.84 — Gestão de usuários: defesa dupla por permissão. As classes do
+         <body> são aplicadas quando a ponte envia planner.usuarios.perfil e
+         valem também para botões criados depois (listas re-renderizadas), sem
+         mexer no JS das abas existentes. (As regras da aba "Gestão de
+         usuários" em si foram movidas para o TOPO do <head> na v0.0.86 — ver
+         comentário lá — para a aba nunca aparecer antes do perfil chegar.) */
       body.sem-cadastrar #btnNovaLicitacao,
       body.sem-cadastrar #btnInicioNovaLic,
       body.sem-cadastrar #btnCertSalvar,

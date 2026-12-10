@@ -5,9 +5,9 @@ import type { UsuarioPlanner } from '@/pages/TelaLogin'
  * Ponte da GESTÃO DE USUÁRIOS (master) — painel "Gestão de usuários" do HTML.
  *
  * O HTML envia { tipo: 'planner.usuarios.*' } por postMessage; esta ponte fala
- * com a rota SIGNED do servidor (/backend/v1/usuarios/gestao — hook
- * gestao-usuarios.pb.js, que valida is_master NO SERVIDOR) e com o SDK
- * PocketBase para exclusão (deleteRule da coleção users exige master).
+ * com a rota SIGNED do servidor (/backend/v1/usuarios/gestao — hooks
+ * gestao-usuarios.pb.js e gestao-excluir-usuario.pb.js, que validam is_master
+ * NO SERVIDOR em TODAS as ações: listar, salvar, bloquear e excluir).
  *
  * Confirmação honesta: "salvo" só volta depois da resposta 200 real do
  * servidor — erro chega como planner.usuarios.erro com mensagem em português.
@@ -159,7 +159,10 @@ export function iniciarGestaoUsuarios({
   async function excluir(id: string) {
     if (!ID_VALIDO.test(id)) return
     try {
-      await pb.collection('users').delete(id)
+      // v0.0.86: exclusão pela MESMA rota assinada das outras ações — o
+      // servidor valida is_master explicitamente (antes ia pelo SDK, que
+      // dependia só da deleteRule da coleção users).
+      await rotaGestao({ acao: 'excluir', usuario_id: id })
       enviar({ tipo: 'planner.usuarios.excluido', usuario_id: id })
       void listar()
     } catch (e) {

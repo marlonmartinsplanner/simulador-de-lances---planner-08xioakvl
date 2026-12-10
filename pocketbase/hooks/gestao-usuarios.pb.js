@@ -5,13 +5,14 @@
  *   { acao: 'listar' }
  *   { acao: 'salvar',  usuario_id, pode_ler, pode_editar, pode_cadastrar, pode_excluir }
  *   { acao: 'bloquear', usuario_id, bloqueado }
+ *   { acao: 'excluir', usuario_id }
  *
  * SEGURANÇA: $apis.requireAuth() na rota E verificação de is_master AQUI
- * (nunca confiar só no frontend). O master nunca pode bloquear/excluir a si
- * mesmo nem rebaixar as próprias permissões — sem master ativo, ninguém mais
- * gestão. Exclusão de conta é feita pelo próprio SDK (users.delete) — a regra
- * deleteRule da coleção já exige master; aqui só garantimos o listar/salvar/
- * bloquear com validação estrita.
+ * (nunca confiar só no frontend) — cobre TODAS as ações, inclusive a exclusão
+ * (v0.0.86: a exclusão saía pelo SDK do navegador, que dependia só da
+ * deleteRule da coleção; agora passa por aqui, com validação explícita).
+ * O master nunca pode bloquear/excluir a si mesmo nem rebaixar as próprias
+ * permissões — sem master ativo, ninguém mais gestão.
  *
  * Erros: throw ApiError (nunca return); sucesso termina em e.json() + e.next()
  * — handler sem e.next() faz o PocketBase nunca escrever a resposta.
@@ -124,6 +125,63 @@ routerAdd(
           acao +
           ' ok -> ' +
           String(alvo.email()) +
+          ' (master: ' +
+          String(mestre.email()) +
+          ')',
+      )
+      e.json(200, { ok: true })
+      e.next()
+      return
+    }
+
+    if (acao === 'excluir') {
+      var alvoIdX = String(corpo['usuario_id'] || '').trim()
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(alvoIdX)) {
+        throw new ApiError(400, 'Usuário inválido.')
+      }
+      if (alvoIdX === String(mestre.id)) {
+        throw new ApiError(400, 'O master não pode excluir a própria conta.')
+      }
+      var alvoX = null
+      try {
+        alvoX = e.app.findRecordById('users', alvoIdX)
+      } catch (_) {
+        alvoX = null
+      }
+      if (!alvoX) {
+        throw new ApiError(404, 'Conta não encontrada (pode já ter sido excluída).')
+      }
+      if (alvoX.getBool('is_master')) {
+        throw new ApiError(400, 'Não é possível excluir a conta de um master.')
+      }
+      var emailAlvoX = String(alvoX.email() || '')
+      var nomeAlvoX = String(alvoX.get('name') || '')
+      try {
+        e.app.delete(alvoX)
+      } catch (errDel) {
+        console.log('[gestao-usuarios] falha ao excluir: ' + String(errDel))
+        throw new ApiError(500, 'Não foi possível excluir a conta. Tente de novo.')
+      }
+      try {
+        var aud = new Record(e.app.findCollectionByNameOrId('sim_auditoria'))
+        aud.set(
+          'evento_id',
+          'exc_' + new Date().getTime() + '_' + Math.floor(Math.random() * 100000),
+        )
+        aud.set('quando', new Date().toISOString())
+        aud.set('quem', String(mestre.get('name') || ''))
+        aud.set('email', String(mestre.email() || ''))
+        aud.set('licitacao', '—')
+        aud.set('local', 'Gestão de usuários')
+        aud.set('acao', 'Excluiu conta de usuário')
+        aud.set('detalhe', String(nomeAlvoX) + ' <' + String(emailAlvoX) + '>')
+        e.app.save(aud)
+      } catch (_) {
+        /* auditoria é o melhor esforço: a exclusão em si já valeu */
+      }
+      console.log(
+        '[gestao-usuarios] excluir ok -> ' +
+          emailAlvoX +
           ' (master: ' +
           String(mestre.email()) +
           ')',
