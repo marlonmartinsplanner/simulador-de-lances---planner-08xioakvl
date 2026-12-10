@@ -1485,6 +1485,13 @@
       <button data-p="rel">7 · Relatórios</button>
       <button data-p="auditoria">Auditoria</button>
       <button data-p="legal">Base legal</button>
+      <button
+        data-p="usuarios"
+        id="tabUsuarios"
+        title="Contas e permissões da equipe (só para o master)"
+      >
+        Gestão de usuários
+      </button>
       <span class="sep" style="display: inline-block; width: 14px"></span>
       <label for="selLicitacao" style="font-size: 11px; color: var(--txt2); align-self: center"
         >Licitação:</label
@@ -2931,6 +2938,47 @@
           </div>
         </div>
       </section>
+
+      <!-- ===================== GESTÃO DE USUÁRIOS (só master, v0.0.84) =====================
+           Painel do master: contas da equipe e as permissões LER / EDITAR /
+           CADASTRAR / EXCLUIR, com bloquear/desbloquear e excluir. A aba e o
+           painel só ficam visíveis quando a ponte confirma eh_master
+           (planner.usuarios.perfil); o servidor valida de novo em toda ação. -->
+      <section class="panel" id="p-usuarios">
+        <div class="card">
+          <h2>Gestão de usuários</h2>
+          <p class="sub">
+            Contas da equipe e o que cada uma pode fazer no sistema compartilhado. Alterações são
+            gravadas no servidor e valem na hora. Contas bloqueadas deixam de conseguir entrar; a
+            exclusão remove a conta definitivamente. O master não pode alterar a própria conta.
+          </p>
+          <div class="row" style="margin-bottom: 10px; align-items: center">
+            <button class="act ghost sm" id="btnUsuAtualizar">Atualizar lista</button>
+            <span id="usuAviso" role="status" style="font-size: 11.5px; color: var(--txt2)"></span>
+          </div>
+          <div style="overflow-x: auto">
+            <table style="min-width: 820px">
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>E-mail</th>
+                  <th>Situação</th>
+                  <th>Ler</th>
+                  <th>Editar</th>
+                  <th>Cadastrar</th>
+                  <th>Excluir</th>
+                  <th style="width: 200px">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="gestTbody">
+                <tr>
+                  <td colspan="8" style="color: var(--txt2)">Carregando…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer>
@@ -2939,7 +2987,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.74 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.84 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -7067,9 +7115,11 @@
                 '<button class="act ghost sm" data-comp-abrir="' +
                 esc(l.id) +
                 '">Abrir</button> ' +
-                '<button class="act ghost sm" data-comp-excluir="' +
-                esc(l.id) +
-                '" title="Excluir para toda a equipe">Excluir</button>' +
+                (window.__PERFIL.pode_excluir
+                  ? '<button class="act ghost sm" data-comp-excluir="' +
+                    esc(l.id) +
+                    '" title="Excluir para toda a equipe">Excluir</button>'
+                  : '') +
                 '</td></tr>'
               )
             }).join('') +
@@ -13539,12 +13589,14 @@
             certNomeClass(x.classificacao) +
             '</span>' +
             '<span style="flex:1"></span>' +
-            '<button class="act ghost sm" data-cert-editar="' +
-            esc(x.id) +
-            '">Editar</button>' +
-            '<button class="act ghost sm" data-cert-excluir="' +
-            esc(x.id) +
-            '" title="Excluir para toda a equipe">&times;</button>' +
+            (window.__PERFIL.pode_editar
+              ? '<button class="act ghost sm" data-cert-editar="' + esc(x.id) + '">Editar</button>'
+              : '') +
+            (window.__PERFIL.pode_excluir
+              ? '<button class="act ghost sm" data-cert-excluir="' +
+                esc(x.id) +
+                '" title="Excluir para toda a equipe">&times;</button>'
+              : '') +
             '</div>' +
             (x.objeto
               ? '<div style="font-size:12px;margin-top:6px">' + esc(x.objeto) + '</div>'
@@ -13826,6 +13878,312 @@
         avisoArmazem()
         renderCompartilhado()
         postParent('planner.pronto', {})
+      })()
+    </script>
+
+    <style>
+      /* v0.0.84 — Gestão de usuários: aba só para o master e defesa dupla por
+         permissão. As classes do <body> são aplicadas quando a ponte envia
+         planner.usuarios.perfil e valem também para botões criados depois
+         (listas re-renderizadas), sem mexer no JS das abas existentes. */
+      #bar button[data-p='usuarios'] {
+        display: none;
+      }
+      body.eh-master #bar button[data-p='usuarios'] {
+        display: inline-block;
+      }
+      body.sem-cadastrar #btnNovaLicitacao,
+      body.sem-cadastrar #btnInicioNovaLic,
+      body.sem-cadastrar #btnCertSalvar,
+      body.sem-cadastrar #btnCertLerEdital {
+        display: none !important;
+      }
+      body.sem-editar #btnSalvarDisputa,
+      body.sem-editar #btnVencedor,
+      body.sem-editar #btnArquivarDisputa,
+      body.sem-editar button[data-cert-editar] {
+        display: none !important;
+      }
+      body.sem-excluir button[data-cert-excluir],
+      body.sem-excluir button[data-comp-excluir] {
+        display: none !important;
+      }
+      .gest-chk {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+    </style>
+    <script>
+      /* v0.0.84 — PAINEL DE GESTÃO DE USUÁRIOS (só master).
+         A ponte React (src/lib/simulador/gestaoUsuarios.ts) fala com o
+         servidor (rota assinada + SDK); este script apenas monta a tabela e
+         envia os pedidos por postMessage (planner.usuarios.*). O servidor
+         valida is_master e as permissões de novo em toda ação — esconder na
+         UI é defesa dupla, não a trava real. Confirmação honesta: "salvo"
+         só aparece depois da resposta real do servidor. */
+      ;(function () {
+        var $ = function (id) {
+          return document.getElementById(id)
+        }
+        var PREFIXO = 'planner.usuarios.'
+        var PERFIL = {
+          eh_master: false,
+          pode_ler: true,
+          pode_editar: true,
+          pode_cadastrar: true,
+          pode_excluir: false,
+        }
+        var EU_ID = null
+        var USUARIOS = []
+        /* os renders das outras IIFEs (certames, lista compartilhada) consultam
+           o perfil pelo window: é o mesmo objeto, mutado por aplicarPerfil */
+        window.__PERFIL = PERFIL
+        var PEND_SALVA = null
+        var PEND_BLOQ = null
+        var PEDINDO = false
+
+        function esc(s) {
+          return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+          })
+        }
+        function aviso(txt, erro) {
+          var a = $('usuAviso')
+          if (!a) return
+          a.style.color = erro ? 'var(--bad)' : ''
+          a.textContent = txt || ''
+        }
+        function post(msg) {
+          window.parent.postMessage(msg, window.location.origin)
+        }
+        function porId(id) {
+          var r = null
+          USUARIOS.forEach(function (u) {
+            if (u.id === id) r = u
+          })
+          return r
+        }
+        function painelAberto() {
+          var p = $('p-usuarios')
+          return !!(p && p.classList.contains('on'))
+        }
+        function pedirLista() {
+          if (!PERFIL.eh_master || PEDINDO) return
+          PEDINDO = true
+          aviso('Carregando usuários…')
+          post({ tipo: PREFIXO + 'listar' })
+        }
+
+        /* aplica o perfil anunciado pela ponte: aparece/esconde a aba e as
+           ações de cadastrar/editar/excluir (defesa dupla) */
+        function aplicarPerfil(p) {
+          if (!p || typeof p !== 'object') return
+          PERFIL.eh_master = p.eh_master === true
+          PERFIL.pode_ler = p.pode_ler !== false
+          PERFIL.pode_editar = p.pode_editar !== false
+          PERFIL.pode_cadastrar = p.pode_cadastrar !== false
+          PERFIL.pode_excluir = p.pode_excluir === true
+          var b = document.body
+          b.classList.toggle('eh-master', PERFIL.eh_master)
+          b.classList.toggle('sem-cadastrar', !PERFIL.pode_cadastrar)
+          b.classList.toggle('sem-editar', !PERFIL.pode_editar)
+          b.classList.toggle('sem-excluir', !PERFIL.pode_excluir)
+          if (!PERFIL.eh_master) {
+            /* não-master que estivesse no painel (perda de master, p.ex.) volta ao início */
+            if (painelAberto()) {
+              var ini = document.querySelector('#bar button[data-p="inicio"]')
+              if (ini) ini.click()
+            }
+          } else if (painelAberto()) pedirLista()
+        }
+
+        function limparPendentes() {
+          PEND_SALVA = null
+          PEND_BLOQ = null
+        }
+
+        function renderUsuarios() {
+          var tb = $('gestTbody')
+          if (!tb) return
+          if (!USUARIOS.length) {
+            tb.innerHTML =
+              '<tr><td colspan="8" style="color:var(--txt2)">Nenhum usuário retornado pelo servidor.</td></tr>'
+            return
+          }
+          tb.innerHTML = USUARIOS.map(function (u) {
+            var proprio = EU_ID && u.id === EU_ID
+            function chk(campo, rotulo) {
+              return (
+                '<label class="gest-chk"><input type="checkbox" data-usu-id="' +
+                esc(u.id) +
+                '" data-usu-campo="' +
+                campo +
+                '"' +
+                (u[campo] ? ' checked' : '') +
+                (proprio ? ' disabled' : '') +
+                ' aria-label="' +
+                rotulo +
+                ' — ' +
+                esc(u.nome || u.email) +
+                '">' +
+                rotulo +
+                '</label>'
+              )
+            }
+            var situacao = u.bloqueado
+              ? '<span style="color:var(--bad);font-weight:700">Bloqueado</span>'
+              : u.verificado
+                ? '<span class="tag t-ok">Ativo</span>'
+                : '<span class="tag t-neutral">E-mail não confirmado</span>'
+            var acoes = proprio
+              ? '<span style="font-size:11px;color:var(--txt2)">você (master)</span>'
+              : '<button class="act ghost sm" data-usu-bloquear="' +
+                esc(u.id) +
+                '">' +
+                (u.bloqueado ? 'Desbloquear' : 'Bloquear') +
+                '</button> ' +
+                '<button class="act ghost sm" data-usu-excluir="' +
+                esc(u.id) +
+                '" title="Excluir a conta permanentemente">Excluir</button>'
+            return (
+              '<tr' +
+              (u.bloqueado ? ' style="opacity:.65"' : '') +
+              '><td><b>' +
+              esc(u.nome || '—') +
+              '</b>' +
+              (u.is_master ? ' <span class="tag t-ok">Master</span>' : '') +
+              '</td><td>' +
+              esc(u.email || '—') +
+              '</td><td>' +
+              situacao +
+              '</td><td>' +
+              chk('pode_ler', 'Ler') +
+              '</td><td>' +
+              chk('pode_editar', 'Editar') +
+              '</td><td>' +
+              chk('pode_cadastrar', 'Cadastrar') +
+              '</td><td>' +
+              chk('pode_excluir', 'Excluir') +
+              '</td><td style="white-space:nowrap">' +
+              acoes +
+              '</td></tr>'
+            )
+          }).join('')
+
+          tb.querySelectorAll('input[data-usu-campo]').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+              var id = inp.getAttribute('data-usu-id')
+              var campo = inp.getAttribute('data-usu-campo')
+              var u = porId(id)
+              if (!u || EU_ID === id) return
+              u[campo] = inp.checked
+              PEND_SALVA = id
+              aviso('Salvando permissões de ' + (u.nome || u.email) + '…')
+              post({
+                tipo: PREFIXO + 'salvar',
+                usuario_id: id,
+                pode_ler: u.pode_ler === true,
+                pode_editar: u.pode_editar === true,
+                pode_cadastrar: u.pode_cadastrar === true,
+                pode_excluir: u.pode_excluir === true,
+              })
+              window.setTimeout(function () {
+                if (PEND_SALVA === id) {
+                  PEND_SALVA = null
+                  aviso('O servidor não confirmou a alteração (rede?). Tente de novo.', true)
+                }
+              }, 6000)
+            })
+          })
+          tb.querySelectorAll('button[data-usu-bloquear]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var u = porId(b.getAttribute('data-usu-bloquear'))
+              if (!u) return
+              var vai = !u.bloqueado
+              if (
+                vai &&
+                !confirm(
+                  'Bloquear a conta de "' +
+                    (u.nome || u.email) +
+                    '"?\n\nEla deixa de conseguir entrar no sistema.',
+                )
+              )
+                return
+              if (!vai && !confirm('Desbloquear a conta de "' + (u.nome || u.email) + '"?')) return
+              PEND_BLOQ = u.id
+              aviso((vai ? 'Bloqueando' : 'Desbloqueando') + ' conta…')
+              post({ tipo: PREFIXO + 'bloquear', usuario_id: u.id, bloqueado: vai })
+              window.setTimeout(function () {
+                if (PEND_BLOQ === u.id) {
+                  PEND_BLOQ = null
+                  aviso('O servidor não confirmou o bloqueio (rede?). Tente de novo.', true)
+                }
+              }, 6000)
+            })
+          })
+          tb.querySelectorAll('button[data-usu-excluir]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var u = porId(b.getAttribute('data-usu-excluir'))
+              if (!u) return
+              if (
+                !confirm(
+                  'Excluir a conta de "' +
+                    (u.nome || u.email) +
+                    '"?\n\nA conta sai da lista e deixa de conseguir entrar. Esta ação não pode ser desfeita.',
+                )
+              )
+                return
+              aviso('Excluindo conta…')
+              post({ tipo: PREFIXO + 'excluir', usuario_id: u.id })
+            })
+          })
+        }
+
+        /* respostas da ponte React (gestao-usuarios.pb.js no servidor) */
+        window.addEventListener('message', function (ev) {
+          if (ev.source !== window.parent) return
+          var d = ev.data
+          if (!d || typeof d.tipo !== 'string' || d.tipo.indexOf(PREFIXO) !== 0) return
+          var sub = d.tipo.slice(PREFIXO.length)
+          if (sub === 'perfil') {
+            aplicarPerfil(d)
+          } else if (sub === 'lista') {
+            USUARIOS = Array.isArray(d.usuarios) ? d.usuarios : []
+            EU_ID = null
+            USUARIOS.forEach(function (u) {
+              if (u.is_master) EU_ID = u.id
+            })
+            PEDINDO = false
+            limparPendentes()
+            renderUsuarios()
+            aviso(USUARIOS.length + ' usuário(s) na equipe.')
+          } else if (sub === 'salvo') {
+            limparPendentes()
+            aviso('✓ Alteração salva no servidor.')
+          } else if (sub === 'excluido') {
+            limparPendentes()
+            aviso('✓ Conta excluída.')
+          } else if (sub === 'erro') {
+            limparPendentes()
+            aviso('✗ ' + (d.erro || 'Falha na gestão de usuários.'), true)
+            /* sincroniza de novo: a UI pode ter ficado com um estado recusado */
+            if (PERFIL.eh_master) pedirLista()
+          }
+        })
+
+        var tab = $('tabUsuarios')
+        if (tab)
+          tab.addEventListener('click', function () {
+            if (PERFIL.eh_master) pedirLista()
+          })
+        var bAt = $('btnUsuAtualizar')
+        if (bAt) bAt.addEventListener('click', pedirLista)
+        /* handshake: a mensagem de perfil pode ter chegado antes deste script
+           existir — pede ao React que a reenvie */
+        post({ tipo: PREFIXO + 'quem', t: Date.now() })
       })()
     </script>
   </body>
