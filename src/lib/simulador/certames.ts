@@ -47,9 +47,11 @@ interface CertameEntrada {
   cadastradoPor?: string
 }
 
-/** postMessage do HTML que carrega o File do edital para a leitura por IA. */
-interface MensagemComArquivo extends MessageEvent {
-  arquivo: File
+/** postMessage do HTML que carrega o File do edital para a leitura por IA.
+    O arquivo vem DENTRO do payload (postParent monta {tipo, arquivo: f}),
+    então ele fica em ev.data.arquivo — nunca em ev.arquivo. */
+interface MensagemComArquivo {
+  data: unknown
 }
 
 /** Resposta da leitura por IA: dados do agente ou mensagem de erro clara. */
@@ -57,6 +59,17 @@ type RespostaLeitura = (ok: boolean, dados?: Dicionario, erro?: string) => void
 
 function eDicionario(v: unknown): v is Dicionario {
   return typeof v === 'object' && v !== null
+}
+
+/** File do edital transportado pela mensagem, quando presente e intacto.
+    postMessage preserva objetos File (estruturado), mas só se a origem
+    mandou dentro de data — ler do próprio evento nunca funciona. */
+function arquivoDaMensagem(ev: unknown): unknown {
+  if (!eDicionario(ev)) return undefined
+  const data = (ev as Dicionario).data
+  if (!eDicionario(data)) return undefined
+  const arquivo = (data as Dicionario).arquivo
+  return arquivo instanceof File ? arquivo : undefined
 }
 
 function texto(v: unknown, max: number): string {
@@ -236,12 +249,12 @@ export function iniciarCertames({
         void excluirCertame(texto(d.certame_id, 80))
         break
       case 'planner.certame.ler-edital':
-        void lerEditalPorIa(ev as unknown as MensagemComArquivo)
+        void lerEditalPorIa(ev)
         break
       // IA do edital na JANELA da licitação (etapa 2 · EDITAL): mesmo
       // processamento (pdf.js + rota do agente), resposta própria.
       case 'planner.licitacao.ler-edital':
-        void lerEditalJanela(ev as unknown as MensagemComArquivo)
+        void lerEditalJanela(ev)
         break
     }
   }
@@ -262,7 +275,7 @@ export function iniciarCertames({
 
   /** IA do edital da ABA CERTAMES: valida, extrai o texto e responde na fila dela. */
   async function lerEditalPorIa(ev: MensagemComArquivo) {
-    await processarEdital(ev.arquivo, (ok, dados, erro) =>
+    await processarEdital(arquivoDaMensagem(ev), (ok, dados, erro) =>
       enviar({
         tipo: 'planner.certame.edital-lido',
         ok,
@@ -276,7 +289,7 @@ export function iniciarCertames({
      resposta na fila da janela (planner.licitacao.edital-lido). Nada é
      salvo no servidor — a IA só devolve os campos para o formulário. */
   async function lerEditalJanela(ev: MensagemComArquivo) {
-    await processarEdital(ev.arquivo, (ok, dados, erro) =>
+    await processarEdital(arquivoDaMensagem(ev), (ok, dados, erro) =>
       enviar({
         tipo: 'planner.licitacao.edital-lido',
         ok,
