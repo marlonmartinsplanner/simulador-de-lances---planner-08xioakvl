@@ -1508,6 +1508,16 @@
         Gestão de usuários
       </button>
       <span class="sep" style="display: inline-block; width: 14px"></span>
+      <!-- v0.0.89 — Trocar a PRÓPRIA senha: discreto, para qualquer usuário
+           logado (o painel de gestão de senhas alheias continua só do master). -->
+      <button
+        data-p="minhasenha"
+        id="tabMinhaSenha"
+        title="Trocar a minha senha"
+        style="align-self: center"
+      >
+        🔐 Minha senha
+      </button>
       <label for="selLicitacao" style="font-size: 11px; color: var(--txt2); align-self: center"
         >Licitação:</label
       >
@@ -2993,6 +3003,66 @@
               </tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <!-- ===================== MINHA SENHA (qualquer usuário logado, v0.0.89) =====================
+           Troca da PRÓPRIA senha, sem depender do master. Vai pelo SDK nativo do
+           PocketBase (oldPassword), não pela rota de gestão — a ponte React
+           (src/lib/simulador/minhaSenha.ts) faz a chamada; este script só
+           valida antes de enviar e mostra o resultado honesto. -->
+      <section class="panel" id="p-minhasenha">
+        <div class="card">
+          <h2>Minha senha</h2>
+          <p class="sub">
+            Troque a sua própria senha de acesso. A senha nova precisa de no mínimo 8 caracteres,
+            com pelo menos uma letra e um número. O servidor só troca quando a senha atual estiver
+            correta.
+          </p>
+          <form id="msForm" autocomplete="off">
+            <div class="grid g2">
+              <div>
+                <label for="msAtual">Senha atual</label>
+                <input
+                  id="msAtual"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="a senha que você usa hoje"
+                />
+              </div>
+              <div style="display: flex; align-items: flex-end">
+                <span
+                  id="msAviso"
+                  role="status"
+                  style="font-size: 11.5px; color: var(--txt2)"
+                ></span>
+              </div>
+              <div>
+                <label for="msNova">Nova senha</label>
+                <input
+                  id="msNova"
+                  type="password"
+                  autocomplete="new-password"
+                  placeholder="mínimo 8 caracteres, com letras e números"
+                />
+              </div>
+              <div>
+                <label for="msConf">Confirmar a nova senha</label>
+                <input
+                  id="msConf"
+                  type="password"
+                  autocomplete="new-password"
+                  placeholder="digite a nova senha de novo"
+                />
+              </div>
+            </div>
+            <div class="row" style="margin-top: 10px">
+              <button class="act" id="btnMinhaSenhaTrocar" type="submit">
+                🔐 Trocar minha senha
+              </button>
+              <button class="act ghost sm" id="btnMinhaSenhaLimpar" type="button">Limpar</button>
+            </div>
+          </form>
         </div>
       </section>
     </main>
@@ -14280,6 +14350,110 @@
         if (bAt) bAt.addEventListener('click', pedirLista)
         /* handshake: a mensagem de perfil pode ter chegado antes deste script
            existir — pede ao React que a reenvie */
+        post({ tipo: PREFIXO + 'quem', t: Date.now() })
+      })()
+    </script>
+
+    <script>
+      /* v0.0.89 — MINHA SENHA (troca da própria senha, qualquer usuário logado).
+         O painel valida antes de enviar; a ponte React
+         (src/lib/simulador/minhaSenha.ts) faz o update nativo do PocketBase
+         (oldPassword + password + passwordConfirm no record autenticado —
+         migration 0026) e responde planner.minhasenha.ok | .erro. "✓" só com
+         resposta real do servidor; a senha nunca vai para log ou auditoria. */
+      ;(function () {
+        var $ = function (id) {
+          return document.getElementById(id)
+        }
+        var PREFIXO = 'planner.minhasenha.'
+        var PENDENTE = false
+        var BOTAO_TXT = ''
+
+        function aviso(txt, erro) {
+          var a = $('msAviso')
+          if (!a) return
+          a.style.color = erro ? 'var(--bad)' : ''
+          a.textContent = txt || ''
+        }
+        function post(msg) {
+          window.parent.postMessage(msg, window.location.origin)
+        }
+        function botao(txt) {
+          var b = $('btnMinhaSenhaTrocar')
+          if (!b) return
+          if (!BOTAO_TXT) BOTAO_TXT = b.textContent
+          b.disabled = txt !== BOTAO_TXT
+          b.textContent = txt
+        }
+
+        function aoEnviar(ev) {
+          ev.preventDefault()
+          if (PENDENTE) return
+          var atual = $('msAtual').value
+          var nova = $('msNova').value
+          var conf = $('msConf').value
+          if (!atual) {
+            aviso('✗ Digite a sua senha atual.', true)
+            return
+          }
+          if (nova.length < 8 || !/[A-Za-z]/.test(nova) || !/[0-9]/.test(nova)) {
+            aviso('✗ A nova senha deve ter no mínimo 8 caracteres, com letras e números.', true)
+            return
+          }
+          if (nova !== conf) {
+            aviso('✗ As duas senhas novas digitadas não conferem. Tente de novo.', true)
+            return
+          }
+          PENDENTE = true
+          botao('⏳ Trocando…')
+          aviso('Trocando a senha no servidor…')
+          post({ tipo: PREFIXO + 'trocar', senha_atual: atual, nova_senha: nova })
+          window.setTimeout(function () {
+            if (PENDENTE) {
+              PENDENTE = false
+              botao(BOTAO_TXT)
+              aviso('O servidor não confirmou a troca (rede?). Tente de novo.', true)
+            }
+          }, 8000)
+        }
+
+        function limparCampos() {
+          ;['msAtual', 'msNova', 'msConf'].forEach(function (id) {
+            var el = $(id)
+            if (el) el.value = ''
+          })
+        }
+
+        var form = $('msForm')
+        if (form) form.addEventListener('submit', aoEnviar)
+        var bLimpar = $('btnMinhaSenhaLimpar')
+        if (bLimpar)
+          bLimpar.addEventListener('click', function () {
+            limparCampos()
+            aviso('')
+          })
+
+        /* respostas da ponte React (SDK nativo do PocketBase no servidor React) */
+        window.addEventListener('message', function (ev) {
+          if (ev.source !== window.parent) return
+          var d = ev.data
+          if (!d || typeof d.tipo !== 'string' || d.tipo.indexOf(PREFIXO) !== 0) return
+          var sub = d.tipo.slice(PREFIXO.length)
+          if (sub === 'ok') {
+            PENDENTE = false
+            botao(BOTAO_TXT)
+            limparCampos()
+            aviso('✓ Senha alterada com sucesso. Use a nova na próxima entrada.')
+          } else if (sub === 'erro') {
+            PENDENTE = false
+            botao(BOTAO_TXT)
+            aviso('✗ ' + (d.erro || 'Falha na troca de senha.'), true)
+          } else if (sub === 'pronta') {
+            /* nada: a troca é sob demanda, sem estado a sincronizar */
+          }
+        })
+
+        /* handshake: anuncia a ponte React que o painel já existe */
         post({ tipo: PREFIXO + 'quem', t: Date.now() })
       })()
     </script>

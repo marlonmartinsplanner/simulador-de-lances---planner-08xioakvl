@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { iniciarMinhaSenha } from './minhaSenha'
 import { iniciarCertames } from '@/lib/simulador/certames'
 import { iniciarGestaoUsuarios } from '@/lib/simulador/gestaoUsuarios'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
@@ -113,6 +114,9 @@ export function iniciarCompartilhado({
   // Gestão de usuários (master): rota assinada valida is_master no servidor —
   // para não-master a ponte só responde erro quando o painel pedir a lista.
   const pararGestao = iniciarGestaoUsuarios({ usuario, janela })
+  // Minha senha (qualquer usuário logado): troca da PRÓPRIA senha pelo SDK
+  // nativo (oldPassword) — migration 0026 abriu a updateRule só para isso.
+  const pararMinhaSenha = iniciarMinhaSenha({ usuario, janela })
 
   function enviar(msg: Dicionario) {
     const w = janela()
@@ -385,6 +389,7 @@ export function iniciarCompartilhado({
     ativo = false
     pararCertames()
     pararGestao()
+    pararMinhaSenha()
     window.removeEventListener('message', aoMensagem)
     window.removeEventListener('focus', recarregar)
     window.clearInterval(relogio)

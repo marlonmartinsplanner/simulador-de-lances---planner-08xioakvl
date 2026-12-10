@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T22:23:29.669Z",
+  "generatedAt": "2026-12-10T22:34:00.883Z",
   "collections": [
     {
       "name": "users",
@@ -8,7 +8,7 @@
         "list": "@request.auth.id != '' && @request.auth.is_master = true",
         "view": "@request.auth.id != '' && @request.auth.is_master = true",
         "create": "@request.auth.id != '' && @request.body.email ~ '@construtoraplanner.com.br'",
-        "update": "@request.auth.id != '' && @request.auth.is_master = true",
+        "update": "@request.auth.id != '' && @request.auth.is_master = true || (id = @request.auth.id && @request.body.password:isset = true && @request.body.passwordConfirm:isset = true && @request.body.oldPassword:isset = true && @request.body.name:isset = false && @request.body.email:isset = false && @request.body.avatar:isset = false && @request.body.verified:isset = false && @request.body.pode_ler:isset = false && @request.body.pode_editar:isset = false && @request.body.pode_cadastrar:isset = false && @request.body.pode_excluir:isset = false && @request.body.bloqueado:isset = false && @request.body.is_master:isset = false && @request.body.ultimo_login:isset = false)",
         "delete": "@request.auth.id != '' && @request.auth.is_master = true"
       },
       "fields": [
