@@ -1474,9 +1474,9 @@
     </header>
 
     <div class="bar" id="bar">
-      <button data-p="inicio" class="on">1 · Início</button>
+      <button data-p="certames" class="on">Certames</button>
+      <button data-p="inicio">1 · Início</button>
       <button data-p="disputa">2. Disputa</button>
-      <button data-p="certames">2. Certames</button>
       <button data-p="painel">2 · Painel</button>
       <button data-p="hist">3 · Histórico</button>
       <button data-p="acomp">4 · Acompanhamento</button>
@@ -1558,7 +1558,7 @@
       </section>
 
       <!-- ===================== 2. INÍCIO ===================== -->
-      <section class="panel on" id="p-inicio">
+      <section class="panel" id="p-inicio">
         <div class="ini-hero">
           <div class="pill">Construtora Planner Engenharia</div>
           <h2>Simulador de Lances — disputa de licitação</h2>
@@ -1706,7 +1706,7 @@
       </section>
 
       <!-- ===================== 2. CERTAMES (cadastro compartilhado) ===================== -->
-      <section class="panel" id="p-certames">
+      <section class="panel on" id="p-certames">
         <div class="card">
           <h2><span class="n">1</span>Cadastrar certame</h2>
           <p class="sub">
@@ -2932,7 +2932,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.54 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.73 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -13543,6 +13543,7 @@
         inicioInit()
         acompInit()
         certamesInit()
+        renderCertames()
         avisoArmazem()
         renderCompartilhado()
         postParent('planner.pronto', {})
