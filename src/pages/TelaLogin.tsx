@@ -17,12 +17,72 @@ import { BotaoEsqueciSenha } from '@/components/auth/BotaoEsqueciSenha'
 
 const DOMINIO = 'construtoraplanner.com.br'
 
+/**
+ * Objeto de usuário entregue ao app (Simulador → pontes postMessage).
+ *
+ * ⚠ NOMES DE CAMPO — MESMOS NOMES DO RECORD `users` DO POCKETBASE:
+ *   is_master, pode_ler, pode_editar, pode_cadastrar, pode_excluir.
+ *   A ponte de gestão (src/lib/simulador/gestaoUsuarios.ts) lê EXATAMENTE
+ *   esses nomes em anunciarPerfil() (planner.usuarios.perfil). Se mudar aqui,
+ *   muda lá também — os dois lados têm de ler o MESMO nome de campo, senão o
+ *   master para de ver a aba "Gestão de usuários" (bug da v0.0.83).
+ */
 export interface UsuarioPlanner {
   id: string
   nome: string
   email: string
   /** true quando o usuário é o MASTER (gerencia permissões dos demais). */
   ehMaster?: boolean
+  /** true quando o usuário é o MASTER — mesmo valor do campo `is_master` do record. */
+  is_master?: boolean
+  /** Permissões reais do record `users` (mig. 0024). undefined = sem permissão. */
+  pode_ler?: boolean
+  pode_editar?: boolean
+  pode_cadastrar?: boolean
+  pode_excluir?: boolean
+}
+
+/** Campos de perfil do record `users` lidos de forma segura (SDK ou plano). */
+function campoDoRecord(r: unknown, campo: string): unknown {
+  const qualquer = r as { get?: (c: string) => unknown } | null | undefined
+  if (qualquer && typeof qualquer.get === 'function') return qualquer.get(campo)
+  if (qualquer && typeof qualquer === 'object') {
+    return (qualquer as Record<string, unknown>)[campo]
+  }
+  return undefined
+}
+
+/**
+ * Monta o UsuarioPlanner a partir do record autenticado do PocketBase,
+ * copiando os valores REAIS de is_master e das permissões pode_*.
+ * Usada no login fresco (TelaLogin) e na sessão restaurada (App.authRefresh) —
+ * os dois caminhos entregam o MESMO objeto ao simulador.
+ */
+export function usuarioPlannerDeRecord(r: unknown, emailFallback: string): UsuarioPlanner {
+  const rec = (r ?? {}) as { id?: unknown; email?: unknown; name?: unknown }
+  const id = typeof rec.id === 'string' ? rec.id : ''
+  if (!id) {
+    // Sem record no 200: sessão existe (authStore válido), entra assim mesmo.
+    // Master sai false (seguro) — o fallback não tem de onde ler permissões.
+    return { id: '', nome: '', email: emailFallback }
+  }
+  const email = typeof rec.email === 'string' ? rec.email : emailFallback
+  const nomeBruto = campoDoRecord(r, 'name')
+  const nome =
+    typeof nomeBruto === 'string' && nomeBruto ? nomeBruto : email.split('@')[0] || 'Usuário'
+  const isMaster = campoDoRecord(r, 'is_master') === true
+  const permissao = (campo: string) => campoDoRecord(r, campo) === true
+  return {
+    id,
+    nome,
+    email,
+    ehMaster: isMaster,
+    is_master: isMaster,
+    pode_ler: permissao('pode_ler'),
+    pode_editar: permissao('pode_editar'),
+    pode_cadastrar: permissao('pode_cadastrar'),
+    pode_excluir: permissao('pode_excluir'),
+  }
 }
 
 function eEmailPlanner(email: string): boolean {
@@ -197,28 +257,17 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
       // exatamente isso que o catch único fazia: um erro pós-sucesso exibia a
       // mensagem de senha errada e fazia um login 200 parecer falha de senha.
       try {
-        const r = auth?.record
-        if (!r || !r.id) {
-          // Sem record no 200: sessão existe (authStore válido), entra assim mesmo.
-          onEntrou({ id: '', nome: '', email: dados.email })
-          return
-        }
-        const nome = String(
-          r.get ? r.get('name') || '' : (r as unknown as Record<string, unknown>)['name'] || '',
-        )
-        const ehMaster = Boolean(
-          r.get ? r.get('is_master') : (r as unknown as Record<string, unknown>)['is_master'],
-        )
-        onEntrou({
-          id: r.id,
-          nome: nome || r.email?.split('@')[0] || dados.email.split('@')[0] || 'Usuário',
-          email: r.email || dados.email,
-          ehMaster,
-        })
+        // v0.0.83: usa o MESMO helper da sessão restaurada (App.tsx) — copia os
+        // valores reais de is_master e pode_* do record para o objeto entregue
+        // ao app. Antes, só `ehMaster` ia (sem is_master nem pode_*), e a ponte
+        // de gestão lia is_master === true que nunca existia → a aba "Gestão de
+        // usuários" nunca aparecia nem para o master.
+        onEntrou(usuarioPlannerDeRecord(auth?.record, dados.email))
       } catch (erroPosLogin) {
         console.error('[login] erro LOCAL após login 200:', erroPosLogin)
         // A sessão está válida: entra com o e-mail digitado (o record pode ter
-        // vindo em forma inesperada, mas o token está no authStore).
+        // vindo em forma inesperada, mas o token está no authStore). Master sai
+        // false (seguro) — o fallback não tem de onde ler permissões.
         onEntrou({ id: '', nome: '', email: dados.email })
       }
       return

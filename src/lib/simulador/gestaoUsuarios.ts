@@ -74,12 +74,15 @@ export function iniciarGestaoUsuarios({
    */
   function anunciarPerfil() {
     const u = (usuario ?? {}) as unknown as Dicionario
+    // Campo alinhado com UsuarioPlanner (TelaLogin.tsx): is_master e pode_* têm
+    // SEMPRE os valores reais do record `users` — tanto no login fresco quanto
+    // na sessão restaurada (App.tsx usa o mesmo usuarioPlannerDeRecord()).
     enviar({
       tipo: 'planner.usuarios.perfil',
       eh_master: u.is_master === true,
-      pode_ler: u.pode_ler !== false,
-      pode_editar: u.pode_editar !== false,
-      pode_cadastrar: u.pode_cadastrar !== false,
+      pode_ler: u.pode_ler === true,
+      pode_editar: u.pode_editar === true,
+      pode_cadastrar: u.pode_cadastrar === true,
       pode_excluir: u.pode_excluir === true,
     })
   }

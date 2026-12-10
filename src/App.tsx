@@ -10,7 +10,7 @@ import { Loader2 } from 'lucide-react'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
 import SimuladorPage from './pages/Simulador'
-import TelaLogin, { type UsuarioPlanner } from './pages/TelaLogin'
+import TelaLogin, { usuarioPlannerDeRecord, type UsuarioPlanner } from './pages/TelaLogin'
 import VerificarEmail from './pages/VerificarEmail'
 import RedefinirSenha from './pages/RedefinirSenha'
 import pb from '@/lib/pocketbase/client'
@@ -36,11 +36,10 @@ const App = () => {
           // Confere se o token ainda vale no servidor (pode ter expirado).
           const u = await pb.collection('users').authRefresh()
           const r = u.record
-          setUsuario({
-            id: r.id,
-            nome: String(r.get('name') || r.email.split('@')[0]),
-            email: r.email,
-          })
+          // v0.0.83: mesmo alinhamento do login fresco — is_master e pode_* reais
+          // do record vão para o objeto entregue ao simulador (senão a aba
+          // "Gestão de usuários" sumia ao recarregar a página com sessão salva).
+          setUsuario(usuarioPlannerDeRecord(r, r.email))
         } catch (err) {
           // O servidor RESPONDEU com um status HTTP (401 = token expirado,
           // 400/403 = sessão recusada): NÃO é falha de rede — é apenas "sem
