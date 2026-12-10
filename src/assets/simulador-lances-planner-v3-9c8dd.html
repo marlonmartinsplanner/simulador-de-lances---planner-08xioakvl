@@ -1675,7 +1675,6 @@
           </p>
           <div class="grid g4" id="iniKpi"></div>
           <div class="row" style="margin-top: 12px">
-            <button class="act ghost sm" id="btnIniIrDisputa">Ir para a disputa</button>
             <button class="act ghost sm" id="btnIniIrAcomp">Ver acompanhamento</button>
             <button class="act ghost sm" id="btnIniBackup">Baixar backup completo</button>
           </div>
@@ -13348,16 +13347,6 @@
         }
 
         function inicioInit() {
-          var b1 = $('btnIniIrDisputa')
-          if (b1)
-            b1.addEventListener('click', function () {
-              var id = idLicitacaoAtiva()
-              if (id && typeof abrirJanelaLicitacao === 'function') abrirJanelaLicitacao(id)
-              else
-                alert(
-                  'Nenhuma licitação ativa — use ＋ Nova Licitação ou abra uma licitação do card da equipe.',
-                )
-            })
           var b2 = $('btnIniIrAcomp')
           if (b2)
             b2.addEventListener('click', function () {
