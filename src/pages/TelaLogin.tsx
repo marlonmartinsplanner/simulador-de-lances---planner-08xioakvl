@@ -21,6 +21,8 @@ export interface UsuarioPlanner {
   id: string
   nome: string
   email: string
+  /** true quando o usuário é o MASTER (gerencia permissões dos demais). */
+  ehMaster?: boolean
 }
 
 function eEmailPlanner(email: string): boolean {
@@ -204,10 +206,14 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
         const nome = String(
           r.get ? r.get('name') || '' : (r as unknown as Record<string, unknown>)['name'] || '',
         )
+        const ehMaster = Boolean(
+          r.get ? r.get('is_master') : (r as unknown as Record<string, unknown>)['is_master'],
+        )
         onEntrou({
           id: r.id,
           nome: nome || r.email?.split('@')[0] || dados.email.split('@')[0] || 'Usuário',
           email: r.email || dados.email,
+          ehMaster,
         })
       } catch (erroPosLogin) {
         console.error('[login] erro LOCAL após login 200:', erroPosLogin)
@@ -290,6 +296,18 @@ export default function TelaLogin({ onEntrou }: { onEntrou: (u: UsuarioPlanner) 
         !ehCadastro &&
         !errosDeCampo.email &&
         mensagemBruta.toLowerCase().includes('não encontramos uma conta para')
+
+      // Conta BLOQUEADA pelo master (migração 0024): o hook auth-com-verificacao
+      // recusa o login com 403 "Conta bloqueada. Fale com o administrador."
+      // (code account_blocked). Mensagem clara, NUNCA "senha incorretos".
+      const bloqueada =
+        !ehCadastro && !errosDeCampo.email
+          ? /bloqueada/i.test(mensagemBruta) || codigoIdentity === 'account_blocked'
+          : false
+      if (bloqueada) {
+        toast.error('Conta bloqueada. Fale com o administrador.')
+        return
+      }
 
       if (naoConfirmada) {
         setTela({ tipo: 'confirmar', email: base.email })

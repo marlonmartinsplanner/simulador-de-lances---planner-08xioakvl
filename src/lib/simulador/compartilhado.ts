@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { iniciarCertames } from '@/lib/simulador/certames'
+import { iniciarGestaoUsuarios } from '@/lib/simulador/gestaoUsuarios'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
 
 /**
@@ -109,6 +110,9 @@ export function iniciarCompartilhado({
   const colecLics = () => pb.collection('sim_licitacoes')
   const colecAud = () => pb.collection('sim_auditoria')
   const pararCertames = iniciarCertames({ usuario, janela })
+  // Gestão de usuários (master): rota assinada valida is_master no servidor —
+  // para não-master a ponte só responde erro quando o painel pedir a lista.
+  const pararGestao = iniciarGestaoUsuarios({ usuario, janela })
 
   function enviar(msg: Dicionario) {
     const w = janela()
@@ -372,6 +376,7 @@ export function iniciarCompartilhado({
   return () => {
     ativo = false
     pararCertames()
+    pararGestao()
     window.removeEventListener('message', aoMensagem)
     window.removeEventListener('focus', recarregar)
     window.clearInterval(relogio)

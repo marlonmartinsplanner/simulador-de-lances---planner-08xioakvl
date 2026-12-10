@@ -72,6 +72,19 @@ onRecordAuthRequest((e) => {
     })
   }
 
+  // BLOQUEIO (migração 0024): usuário bloqueado pelo master não loga — o
+  // authWithPassword já teria criado a sessão; recusamos aqui com 403 e
+  // mensagem clara que o TelaLogin reconhece pelo código account_blocked.
+  if (registro.getBool('bloqueado')) {
+    console.log('[login-users] login RECUSADO (conta bloqueada): ' + String(identidade))
+    throw new ApiError(403, 'Conta bloqueada. Fale com o administrador.', {
+      identity: {
+        code: 'account_blocked',
+        message: 'Esta conta está bloqueada. Fale com o administrador.',
+      },
+    })
+  }
+
   console.log('[login-users] conta existe e está confirmada: ' + String(identidade))
   e.next()
 }, 'users')

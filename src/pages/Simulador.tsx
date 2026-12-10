@@ -57,6 +57,9 @@ export default function SimuladorPage({
       <div className="flex items-center justify-end gap-3 border-b border-[#d3dfeb] bg-white px-4 py-2">
         <span className="text-[12px] text-[#4a6179]">
           {usuario.nome} <span className="text-[#8ba0b5]">·</span> {usuario.email}
+          {usuario.ehMaster ? (
+            <span className="ml-1 font-bold text-[#1860a8]">· master</span>
+          ) : null}
         </span>
         <button
           type="button"

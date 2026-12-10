@@ -7,8 +7,11 @@
  * Nunca chamamos um LLM diretamente: o agente nativo é a via da plataforma.
  *
  * Erros: handler rejeita com throw ApiError (não return) e o caminho de
- * sucesso SEMPRE chama e.next() no fim (handler sem e.next() faz o PocketBase
- * nunca escrever a resposta e o cliente fica pendurado).
+ * sucesso termina em e.json(200, saida) SEM e.next() — depois que a resposta
+ * foi escrita com e.json(), um e.next() adicional desenha a resposta DUAS
+ * vezes no mesmo socket e o cliente recebe "NetworkError quando tentando
+ * buscar recurso" (era exatamente o bug do leitor: a IA lia, o servidor
+ * gravava a resposta e ela nunca chegava ao navegador).
  *
  * Limite de texto: o agente recebe no máximo ~150k caracteres do edital
  * (suficiente para qualquer aviso/edital; evita estourar o contexto do modelo).
@@ -120,7 +123,6 @@ routerAdd(
     }
 
     e.json(200, saida)
-    e.next()
   },
   $apis.requireAuth(),
 )
