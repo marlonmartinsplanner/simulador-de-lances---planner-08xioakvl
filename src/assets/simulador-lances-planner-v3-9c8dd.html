@@ -2978,6 +2978,7 @@
                   <th>Nome</th>
                   <th>E-mail</th>
                   <th>Situação</th>
+                  <th>Último login</th>
                   <th>Ler</th>
                   <th>Editar</th>
                   <th>Cadastrar</th>
@@ -2987,7 +2988,7 @@
               </thead>
               <tbody id="gestTbody">
                 <tr>
-                  <td colspan="8" style="color: var(--txt2)">Carregando…</td>
+                  <td colspan="9" style="color: var(--txt2)">Carregando…</td>
                 </tr>
               </tbody>
             </table>
@@ -14018,12 +14019,36 @@
           PEND_SENHA = null
         }
 
+        /* v0.0.88 — Último login na tabela da gestão: formata o campo
+           ultimo_login (ISO devolvido pelo hook de gestão) como
+           dd/mm/aaaa hh:mm no horário local. Vazio = nunca logou. */
+        function ultimoLoginTxt(u) {
+          var v = u && u.ultimo_login ? String(u.ultimo_login) : ''
+          if (!v) return 'Nunca logou'
+          var d = new Date(v)
+          if (isNaN(d.getTime())) return 'Nunca logou'
+          function p2(x) {
+            return (x < 10 ? '0' : '') + x
+          }
+          return (
+            p2(d.getDate()) +
+            '/' +
+            p2(d.getMonth() + 1) +
+            '/' +
+            d.getFullYear() +
+            ' ' +
+            p2(d.getHours()) +
+            ':' +
+            p2(d.getMinutes())
+          )
+        }
+
         function renderUsuarios() {
           var tb = $('gestTbody')
           if (!tb) return
           if (!USUARIOS.length) {
             tb.innerHTML =
-              '<tr><td colspan="8" style="color:var(--txt2)">Nenhum usuário retornado pelo servidor.</td></tr>'
+              '<tr><td colspan="9" style="color:var(--txt2)">Nenhum usuário retornado pelo servidor.</td></tr>'
             return
           }
           tb.innerHTML = USUARIOS.map(function (u) {
@@ -14075,6 +14100,8 @@
               esc(u.email || '—') +
               '</td><td>' +
               situacao +
+              '</td><td style="white-space:nowrap">' +
+              ultimoLoginTxt(u) +
               '</td><td>' +
               chk('pode_ler', 'Ler') +
               '</td><td>' +

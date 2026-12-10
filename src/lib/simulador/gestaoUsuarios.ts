@@ -25,6 +25,7 @@ interface UsuarioLista {
   verificado: boolean
   is_master: boolean
   bloqueado: boolean
+  ultimo_login: string
   pode_ler: boolean
   pode_editar: boolean
   pode_cadastrar: boolean
@@ -114,6 +115,7 @@ export function iniciarGestaoUsuarios({
           verificado: u.verificado === true,
           is_master: u.is_master === true,
           bloqueado: u.bloqueado === true,
+          ultimo_login: texto(u.ultimo_login, 40),
           pode_ler: u.pode_ler === true,
           pode_editar: u.pode_editar === true,
           pode_cadastrar: u.pode_cadastrar === true,

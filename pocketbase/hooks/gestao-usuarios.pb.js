@@ -8,6 +8,9 @@
  *   { acao: 'excluir', usuario_id }
  *   { acao: 'redefinir-senha', usuario_id, nova_senha }
  *
+ * v0.0.88: a ação 'listar' devolve também o campo ultimo_login (migração
+ * 0025) — data/hora do último login bem-sucedido, gravada pelo hook de
+ * autenticação (auth-com-verificacao.pb.js) só quando a senha confere.
  * SEGURANÇA: $apis.requireAuth() na rota E verificação de is_master AQUI
  * (nunca confiar só no frontend) — cobre TODAS as ações, inclusive a exclusão
  * (v0.0.86: a exclusão saía pelo SDK do navegador, que dependia só da
@@ -68,6 +71,14 @@ routerAdd(
         item['verificado'] = r.getBool('verified')
         item['is_master'] = r.getBool('is_master')
         item['bloqueado'] = r.getBool('bloqueado')
+        /* Último login (migração 0025): devolve o campo date cru (ISO) —
+           vazio = nunca logou; o HTML formata em dd/mm/aaaa hh:mm local. */
+        try {
+          var ult = r.get('ultimo_login')
+          item['ultimo_login'] = ult ? String(ult) : ''
+        } catch (_) {
+          item['ultimo_login'] = ''
+        }
         item['pode_ler'] = r.getBool('pode_ler')
         item['pode_editar'] = r.getBool('pode_editar')
         item['pode_cadastrar'] = r.getBool('pode_cadastrar')

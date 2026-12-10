@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T22:14:59.641Z",
+  "generatedAt": "2026-12-10T22:23:29.669Z",
   "collections": [
     {
       "name": "users",
@@ -71,6 +71,12 @@
         {
           "name": "is_master",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_login",
+          "type": "date",
           "required": false,
           "system": false
         }

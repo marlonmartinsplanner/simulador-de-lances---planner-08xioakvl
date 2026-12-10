@@ -17,6 +17,13 @@
  * Auditoria: cada tentativa de login registra o desfecho nos logs (aba hooks),
  * para nunca mais depender de adivinhação.
  *
+ * ÚLTIMO LOGIN (migração 0025): quando a conta existe, está confirmada e
+ * desbloqueada, gravamos ultimo_login no record ANTES do e.next() nativo.
+ * Como este hook roda ANTES da validação nativa da senha, só vale carimbar
+ * depois de conferir a senha com registro.validatePassword(corpo.password)
+ * — tentativa com senha errada NÃO conta como login. Se a gravação falhar,
+ * o login segue (melhor esforço silencioso, sem quebrar o fluxo).
+ *
  * IMPORTANTE: o caminho de sucesso termina chamando e.next() UMA vez, no fim
  * do handler — handler sem e.next() faz o PocketBase nunca escrever a resposta
  * e o cliente fica pendurado (mesmo comportamento exigido pelos hooks de
@@ -86,5 +93,33 @@ onRecordAuthRequest((e) => {
   }
 
   console.log('[login-users] conta existe e está confirmada: ' + String(identidade))
+
+  // ÚLTIMO LOGIN (migração 0025): gravar só quando a senha está correta. Este
+  // hook roda ANTES da validação nativa, então conferimos a senha aqui —
+  // tentativa com senha errada NÃO atualiza o último login. Melhor esforço
+  // silencioso: qualquer falha na gravação NUNCA quebra o login.
+  var senhaInformada = ''
+  try {
+    senhaInformada = String(corpo['password'] || '')
+  } catch (_) {
+    senhaInformada = ''
+  }
+  var senhaOk = false
+  try {
+    senhaOk = registro.validatePassword(senhaInformada)
+  } catch (_) {
+    senhaOk = false
+  }
+  if (senhaOk) {
+    try {
+      registro.set('ultimo_login', new Date().toISOString())
+      e.app.save(registro)
+    } catch (errUlt) {
+      console.log('[login-users] ultimo_login não gravado (seguindo): ' + String(errUlt))
+    }
+  } else {
+    console.log('[login-users] senha ERRADA: ' + String(identidade))
+  }
+
   e.next()
 }, 'users')
