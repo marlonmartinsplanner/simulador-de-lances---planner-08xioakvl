@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T15:31:32.004Z",
+  "generatedAt": "2026-12-10T16:50:09.215Z",
   "collections": [
     {
       "name": "users",
@@ -589,14 +589,102 @@
       "name": "sim_certames",
       "type": "base",
       "apiRules": {
-        "list": null,
+        "list": "@request.auth.id != '' && @request.auth.verified = true",
         "view": "@request.auth.id != '' && @request.auth.verified = true",
         "create": "@request.auth.id != '' && @request.auth.verified = true",
         "update": "@request.auth.id != '' && @request.auth.verified = true",
         "delete": "@request.auth.id != '' && @request.auth.verified = true"
       },
-      "fields": [],
-      "indexes": []
+      "fields": [
+        {
+          "name": "cert_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "classificacao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["INTERESSE", "SO_CADASTRO"]
+        },
+        {
+          "name": "portal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "objeto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "orgao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "municipio",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sessao_em",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criada_em",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criada_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criada_por_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_sim_certames_cert_id ON sim_certames (cert_id)"]
     }
   ]
 }

@@ -183,8 +183,9 @@ export function iniciarCertames({
       // Confirmação verdadeira: o HTML só mostra "salvo" depois disto.
       enviar({ tipo: 'planner.certame.salvo', certame_id: cert.id })
       void listarCertames()
-    } catch {
-      // Falha de rede: a próxima alteração tenta de novo.
+    } catch (e) {
+      // Falha real no servidor/rede: o HTML recebe o motivo e NUNCA mostra "✓ salvo".
+      enviar({ tipo: 'planner.certame.erro', erro: mensagemCertame(e) })
     }
   }
 
@@ -210,7 +211,13 @@ export function iniciarCertames({
         break
       case 'planner.certame.salvar': {
         const cert = normalizarCertame(d.certame)
-        if (!cert) break
+        if (!cert) {
+          enviar({
+            tipo: 'planner.certame.erro',
+            erro: 'Dados do certame incompletos: informe pelo menos o Nº do certame.',
+          })
+          break
+        }
         const antes = pendentes.get(cert.id)
         if (antes) clearTimeout(antes)
         pendentes.set(
@@ -229,6 +236,20 @@ export function iniciarCertames({
         void lerEditalPorIa(ev as unknown as MensagemComArquivo)
         break
     }
+  }
+
+  /** Mensagem honesta de falha de salvamento, em português, para o certAviso. */
+  function mensagemCertame(e: unknown): string {
+    const d = eDicionario(e) ? e : {}
+    const resp = eDicionario(d.response) ? (d.response as Dicionario) : {}
+    const bruta =
+      (typeof resp.message === 'string' && resp.message) ||
+      (typeof d.message === 'string' && d.message) ||
+      ''
+    if (/verification required|Only superusers/i.test(bruta))
+      return 'Sessão sem permissão para salvar (conta não confirmada?). Refaça o login.'
+    if (bruta) return 'O servidor recusou o salvamento: ' + bruta.slice(0, 160)
+    return 'Falha ao salvar o certame no servidor. Verifique a conexão e tente de novo.'
   }
 
   /** IA do edital: recebe o File via objeto de mensagem e processa a leitura. */

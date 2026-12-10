@@ -7119,6 +7119,14 @@
               CERT_PENDENTE = null
               cp.ok()
             }
+          } else if (d.tipo === 'planner.certame.erro') {
+            /* servidor recusou o salvamento do certame: aviso honesto, sem "✓ salvo" falso */
+            CERT_PENDENTE = null
+            var avE = $('certAviso')
+            if (avE) {
+              avE.style.color = 'var(--bad)'
+              avE.textContent = '✗ ' + (d.erro || 'Falha ao salvar o certame no servidor.')
+            }
           } else if (d.tipo === 'planner.certame.edital-lido') {
             /* IA do edital (aba Certames): JSON dos campos ou erro claro */
             certEditalLido(d)
@@ -13504,6 +13512,11 @@
               .replace(/\./g, '')
               .replace(',', '.'),
           )
+          if (!isNaN(valor) && valor <= 0) {
+            av.style.color = 'var(--bad)'
+            av.textContent = 'Valor estimado inválido: use um número positivo (ex.: 1.599.369,25).'
+            return
+          }
           var c = {
             id:
               CERT_EDITANDO ||
@@ -13517,6 +13530,7 @@
             sessaoEm: $('certSessao').value || '',
             classificacao: $('certClass').value === 'SO_CADASTRO' ? 'SO_CADASTRO' : 'INTERESSE',
           }
+          av.style.color = ''
           av.textContent = 'Salvando certame no servidor…'
           postParent('planner.certame.salvar', { certame: c })
           CERT_PENDENTE = {
