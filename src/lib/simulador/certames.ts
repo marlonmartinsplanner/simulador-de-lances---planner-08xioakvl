@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { extrairTextoPdf } from '@/lib/simulador/leitorPdf'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
 
 /**
@@ -44,6 +45,11 @@ interface CertameEntrada {
   sessaoEm: string
   criadaEm: string
   cadastradoPor?: string
+}
+
+/** postMessage do HTML que carrega o File do edital para a leitura por IA. */
+interface MensagemComArquivo extends MessageEvent {
+  arquivo: File
 }
 
 function eDicionario(v: unknown): v is Dicionario {
@@ -219,7 +225,65 @@ export function iniciarCertames({
       case 'planner.certame.excluir':
         void excluirCertame(texto(d.certame_id, 80))
         break
+      case 'planner.certame.ler-edital':
+        void lerEditalPorIa(ev as unknown as MensagemComArquivo)
+        break
     }
+  }
+
+  /** IA do edital: recebe o File via objeto de mensagem e processa a leitura. */
+  async function lerEditalPorIa(ev: MensagemComArquivo) {
+    const arquivo = ev.arquivo
+    const resposta = (ok: boolean, dados?: Dicionario, erro?: string) =>
+      enviar({
+        tipo: 'planner.certame.edital-lido',
+        ok,
+        ...(ok ? { dados } : {}),
+        ...(erro ? { erro } : {}),
+      })
+    try {
+      if (!(arquivo instanceof File)) {
+        resposta(false, undefined, 'Escolha o arquivo do edital (.pdf) antes de ler.')
+        return
+      }
+      const nomeBaixo = arquivo.name.toLowerCase()
+      const ehPdf = arquivo.type === 'application/pdf' || nomeBaixo.endsWith('.pdf')
+      if (!ehPdf) {
+        resposta(false, undefined, 'Formato não suportado: escolha o PDF do edital.')
+        return
+      }
+      if (arquivo.size > 25 * 1024 * 1024) {
+        resposta(false, undefined, 'PDF muito grande (máximo 25 MB).')
+        return
+      }
+      const { texto } = await extrairTextoPdf(arquivo, janela())
+      if (texto.length < 200) {
+        resposta(false, undefined, 'O PDF tem pouco texto para leitura (mínimo 200 caracteres).')
+        return
+      }
+      const resp = await pb.send('/backend/v1/certames/ler-edital', {
+        method: 'POST',
+        body: JSON.stringify({ texto }),
+      })
+      if (!eDicionario(resp)) {
+        resposta(false, undefined, 'Resposta inesperada da leitura por IA. Tente de novo.')
+        return
+      }
+      resposta(true, resp)
+    } catch (e) {
+      resposta(false, undefined, mensagemErro(e))
+    }
+  }
+
+  function mensagemErro(e: unknown): string {
+    const d = eDicionario(e) ? e : {}
+    const resp = eDicionario(d.response) ? (d.response as Dicionario) : {}
+    const bruta =
+      (typeof resp.message === 'string' && resp.message) ||
+      (typeof d.message === 'string' && d.message) ||
+      ''
+    if (bruta) return bruta.slice(0, 200)
+    return 'Falha ao ler o edital. Verifique a conexão e tente de novo.'
   }
 
   function recarregar() {

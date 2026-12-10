@@ -1761,9 +1761,16 @@
             </div>
           </div>
           <div class="row" style="margin-top: 10px">
+            <button class="act ghost" id="btnCertLerEdital">🤖 Ler edital (IA)</button>
             <button class="act" id="btnCertSalvar">💾 Salvar certame</button>
             <button class="act ghost" id="btnCertLimpar">Limpar formulário</button>
             <span id="certAviso" style="font-size: 11.5px; color: var(--txt2)"></span>
+            <input
+              type="file"
+              id="certArquivo"
+              accept=".pdf,application/pdf"
+              style="display: none"
+            />
           </div>
         </div>
 
@@ -2932,7 +2939,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.73 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.74 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -7112,6 +7119,9 @@
               CERT_PENDENTE = null
               cp.ok()
             }
+          } else if (d.tipo === 'planner.certame.edital-lido') {
+            /* IA do edital (aba Certames): JSON dos campos ou erro claro */
+            certEditalLido(d)
           }
         })
 
@@ -13525,6 +13535,74 @@
           }, 6000)
         }
 
+        /* IA do edital: escolher PDF → extrair texto (React/pdf.js) → JSON do
+           agente nativo → preencher o formulário. Campos não encontrados
+           ficam vazios; nada do fluxo existente muda. */
+        var CERT_LER_BUSY = false
+
+        function certLerEdital() {
+          var av = $('certAviso')
+          var b = $('btnCertLerEdital')
+          var inp = $('certArquivo')
+          if (!b || !inp) return
+          if (CERT_LER_BUSY) return
+          if (inp.files && inp.files.length) inp.value = ''
+          inp.click()
+          inp.onchange = function () {
+            var f = inp.files && inp.files[0]
+            if (!f) return
+            CERT_LER_BUSY = true
+            b.disabled = true
+            b.textContent = '⏳ Lendo o edital…'
+            av.style.color = 'var(--txt2)'
+            av.textContent = 'Extraindo o texto do edital e consultando a IA…'
+            postParent('planner.certame.ler-edital', { arquivo: f })
+          }
+        }
+
+        function certEditalLido(d) {
+          var av = $('certAviso')
+          var b = $('btnCertLerEdital')
+          CERT_LER_BUSY = false
+          if (b) {
+            b.disabled = false
+            b.textContent = '🤖 Ler edital (IA)'
+          }
+          if (!av) return
+          if (!d || !d.ok) {
+            av.style.color = 'var(--bad)'
+            av.textContent = '✗ ' + (d && d.erro ? d.erro : 'Falha ao ler o edital.')
+            return
+          }
+          var j = d.dados || {}
+          /* cada campo só é preenchido se a IA o trouxe; os demais ficam como
+             estão (podem ter sido digitados antes) */
+          if (j.numero_certame) $('certNome').value = String(j.numero_certame).slice(0, 120)
+          if (j.portal) $('certPortal').value = String(j.portal).slice(0, 160)
+          if (j.objeto) $('certObjeto').value = String(j.objeto).slice(0, 600)
+          if (j.orgao) $('certOrgao').value = String(j.orgao).slice(0, 160)
+          if (j.municipio) $('certMun').value = String(j.municipio).slice(0, 120)
+          var v = Number(j.valor_estimado)
+          if (isFinite(v) && v > 0)
+            $('certValor').value = String(Math.round(v * 100) / 100).replace('.', ',')
+          if (j.data_sessao && /^\d{4}-\d{2}-\d{2}$/.test(String(j.data_sessao)))
+            $('certSessao').value = String(j.data_sessao)
+          CERT_EDITANDO = null
+          var faltando = []
+          if (!$('certNome').value) faltando.push('nº do certame')
+          if (!$('certPortal').value) faltando.push('portal')
+          if (!$('certObjeto').value) faltando.push('objeto')
+          if (!$('certOrgao').value) faltando.push('órgão')
+          if (!$('certMun').value) faltando.push('município/UF')
+          if (!$('certValor').value) faltando.push('valor estimado')
+          if (!$('certSessao').value) faltando.push('data da sessão')
+          av.style.color = 'var(--ok)'
+          av.textContent = faltando.length
+            ? '✓ Edital lido — confira e complete: ' + faltando.join(', ') + '.'
+            : '✓ Edital lido — confira os campos e clique em 💾 Salvar certame.'
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }
+
         function certamesInit() {
           var bs = $('btnCertSalvar')
           if (bs) bs.addEventListener('click', certSalvar)
@@ -13534,6 +13612,8 @@
               certLimparForm()
               $('certAviso').textContent = ''
             })
+          var bAI = $('btnCertLerEdital')
+          if (bAI) bAI.addEventListener('click', certLerEdital)
         }
 
         load()
