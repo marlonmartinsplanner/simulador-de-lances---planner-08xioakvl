@@ -37,9 +37,15 @@ function errosDoServidor(error: unknown): Erros | null {
   return Object.keys(novos).length > 0 ? novos : null
 }
 
+// Mesmo critério da troca da própria senha ("Minha senha", v0.0.89): mínimo de
+// 8 caracteres, com letras e números.
 const schema = z
   .object({
-    senha: z.string().min(8, 'A senha deve ter no mínimo 8 caracteres'),
+    senha: z
+      .string()
+      .min(8, 'A senha deve ter no mínimo 8 caracteres')
+      .regex(/[A-Za-z]/, 'A senha deve conter pelo menos uma letra')
+      .regex(/[0-9]/, 'A senha deve conter pelo menos um número'),
     confirmacao: z.string().min(1, 'Repita a nova senha'),
   })
   .refine((d) => d.senha === d.confirmacao, {
@@ -121,7 +127,7 @@ export default function RedefinirSenha() {
                 <div className="space-y-2">
                   <Label htmlFor={idSenha}>Nova senha</Label>
                   <p id={`${idSenha}-descricao`} className="text-sm text-muted-foreground">
-                    Mínimo de 8 caracteres.
+                    Mínimo de 8 caracteres, com letras e números.
                   </p>
                   <Input
                     id={idSenha}
