@@ -67,6 +67,24 @@ export function iniciarGestaoUsuarios({
     w.postMessage(msg, window.location.origin)
   }
 
+  /**
+   * Anuncia ao iframe quem está logado (master? quais permissões?).
+   * O painel de gestão do HTML usa isso para aparecer só ao master, e os
+   * bloqueios de ação (cadastrar/excluir) dependem do mesmo aviso.
+   */
+  function anunciarPerfil() {
+    const u = (usuario ?? {}) as unknown as Dicionario
+    enviar({
+      tipo: 'planner.usuarios.perfil',
+      eh_master: u.is_master === true,
+      pode_ler: u.pode_ler !== false,
+      pode_editar: u.pode_editar !== false,
+      pode_cadastrar: u.pode_cadastrar !== false,
+      pode_excluir: u.pode_excluir === true,
+    })
+  }
+  anunciarPerfil()
+
   async function rotaGestao(corpo: Dicionario): Promise<Dicionario> {
     const resp = await pb.send('/backend/v1/usuarios/gestao', {
       method: 'POST',
@@ -163,6 +181,10 @@ export function iniciarGestaoUsuarios({
         break
       case 'planner.usuarios.excluir':
         void excluir(texto(d.usuario_id, 80))
+        break
+      /* o HTML pede de novo o perfil (handshake pós-carregamento do iframe) */
+      case 'planner.usuarios.quem':
+        anunciarPerfil()
         break
     }
   }
