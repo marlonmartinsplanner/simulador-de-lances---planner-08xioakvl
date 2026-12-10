@@ -269,25 +269,33 @@ export function iniciarCompartilhado({
   }
 
   async function carregarEstado(licId: string) {
-    try {
-      const reg = await colecLics().getFirstListItem<RegistroLic>(`lic_id="${licId}"`)
-      enviar({
-        tipo: 'planner.licitacao.estado',
-        lic_id: reg.lic_id,
-        nome: reg.nome,
-        estado: reg.estado ?? null,
-        criadaPor: reg.criada_por,
-      })
-    } catch (e) {
-      if (ehNaoEncontrado(e)) {
-        // O servidor confirmou: NÃO existe registro desta licitação. Resposta
-        // explícita (existe:false) para o HTML distinguir "não existe" de
-        // "ainda carregando" — a abertura pendente mostra o aviso na hora.
-        enviar({ tipo: 'planner.licitacao.estado', lic_id: licId, existe: false })
+    // Uma licitação recém-criada só chega ao servidor DEPOIS da espera de
+    // salvar (ESPERA_SALVAR_MS). Se o clique em Abrir/Iniciar vence essa
+    // corrida, o GET devolve 404 sem que a licitação tenha sido excluída —
+    // então um 404 é repetido UMA vez antes de declarar existe:false.
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      try {
+        const reg = await colecLics().getFirstListItem<RegistroLic>(`lic_id="${licId}"`)
+        enviar({
+          tipo: 'planner.licitacao.estado',
+          lic_id: reg.lic_id,
+          nome: reg.nome,
+          estado: reg.estado ?? null,
+          criadaPor: reg.criada_por,
+        })
         return
+      } catch (e) {
+        if (!ehNaoEncontrado(e)) {
+          // Sem rede ou sessão: o HTML resolve pela espera de 4s da abertura.
+          return
+        }
+        if (tentativa === 0) await new Promise((r) => setTimeout(r, 1_000))
       }
-      // Sem rede ou sessão: o HTML resolve pela espera de 4s da abertura.
     }
+    // O servidor confirmou DUAS vezes: NÃO existe registro desta licitação.
+    // Resposta explícita (existe:false) para o HTML distinguir "não existe"
+    // de "ainda carregando" — a abertura pendente mostra o aviso na hora.
+    enviar({ tipo: 'planner.licitacao.estado', lic_id: licId, existe: false })
   }
 
   function agendarSalvar(raw: unknown) {

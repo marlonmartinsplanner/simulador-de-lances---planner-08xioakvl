@@ -12791,6 +12791,25 @@
               id: id,
               resposta: function (d) {
                 if (d.existe === false) {
+                  /* 404 do servidor NÃO é prova de exclusão: uma licitação
+                     recém-criada só chega ao servidor depois da espera de
+                     salvar (700ms) — se o clique vence essa corrida, o GET
+                     devolve 404 sem que ela tenha sido excluída. Enquanto o
+                     card ainda está na lista local (nunca veio o
+                     planner.licitacoes.lista sem ele), repete o pedido uma
+                     vez em vez de alertar; o React também repete o 404 uma
+                     vez antes de responder existe:false. */
+                  var aindaNaLista = false
+                  COMP_LISTA.forEach(function (l) {
+                    if (l.id === id) aindaNaLista = true
+                  })
+                  if (aindaNaLista) {
+                    ABERTURA_PENDENTE = null
+                    window.setTimeout(function () {
+                      abrirJanelaPendente(id)
+                    }, 1000)
+                    return
+                  }
                   /* o servidor confirmou: o registro não existe mais —
                      tira o card desatualizado da lista local e avisa */
                   var restantes = []
@@ -12835,7 +12854,7 @@
                   'Não foi possível abrir esta licitação agora. Verifique a conexão e tente de novo.',
                 )
               }
-            }, 4000)
+            }, 6000)
           }
 
           /* abre a janela da licitação compartilhada clicada (v0.0.78).
@@ -12844,8 +12863,9 @@
              exibir os cards: pode estar vazia (recarregou agora) ou desa-
              tualizada, e nunca decide mais se a licitação existe. O alerta
              "Esta licitação não está mais na lista compartilhada." só sai
-             quando o SERVIDOR responde existe:false (registro excluído);
-             sem resposta em 4s (rede), o aviso é "tente de novo". */
+             quando o SERVIDOR responde existe:false DUAS vezes (registro
+             excluído — cada lado repete o 404 uma vez antes de declarar);
+             sem resposta em 6s (rede), o aviso é "tente de novo". */
           function abrirJanelaLicitacao(id) {
             abrirJanelaPendente(id)
           }
