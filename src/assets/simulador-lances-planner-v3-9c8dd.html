@@ -6860,6 +6860,9 @@
            no navegador, como antes. */
         var COMP_LISTA = []
         var AUD_REMOTA = null
+        /* abertura de janela aguardando o estado do servidor (clique numa
+           licitação fora da lista local) — mesmo padrão de SALVA_PENDENTE */
+        var ABERTURA_PENDENTE = null
         function postParent(tipo, dados) {
           try {
             var msg = { tipo: tipo }
@@ -7095,8 +7098,19 @@
             AUD_REMOTA = Array.isArray(d.eventos) ? d.eventos : []
             renderAuditoria()
           } else if (d.tipo === 'planner.licitacao.estado') {
-            /* estado completo de uma licitação, do servidor (migration 0020) */
-            if (d.lic_id === idLicitacaoAtiva()) aplicarEstadoCompartilhado(d.estado)
+            /* estado completo de uma licitação, do servidor (migration 0020).
+               Se houver uma abertura de janela PENDENTE para este lic_id
+               (clique fora da lista local), ela é resolvida aqui; senão o
+               estado é aplicado à licitação ativa como sempre. */
+            var abConsumido = false
+            if (ABERTURA_PENDENTE && ABERTURA_PENDENTE.id === d.lic_id) {
+              var abPend = ABERTURA_PENDENTE
+              ABERTURA_PENDENTE = null
+              abPend.resposta(d)
+              abConsumido = true
+            }
+            if (!abConsumido && d.lic_id === idLicitacaoAtiva())
+              aplicarEstadoCompartilhado(d.estado)
           } else if (d.tipo === 'planner.licitacao.salva') {
             /* servidor confirmou a gravação da licitação (botão SALVAR DISPUTA) */
             if (SALVA_PENDENTE && SALVA_PENDENTE.id === d.lic_id) {
@@ -12729,19 +12743,11 @@
               : '—'
           }
 
-          /* abre a janela da licitação compartilhada clicada */
-          function abrirJanelaLicitacao(id) {
-            var lic = null
-            COMP_LISTA.forEach(function (l) {
-              if (l.id === id) lic = l
-            })
-            if (!lic) {
-              alert('Esta licitação não está mais na lista compartilhada.')
-              return
-            }
+          /* monta e abre a janela a partir de um registro (da lista local ou
+             recebido do servidor pela abertura pendente) */
+          function abrirJanelaComEstado(id, lic, salvo) {
             LIC.id = id
             LIC.nome = lic.nome || ''
-            var salvo = lic.estado && typeof lic.estado === 'object' ? lic.estado : null
             LIC.jan = {
               checklist:
                 salvo && salvo.checklist && typeof salvo.checklist === 'object'
@@ -12772,6 +12778,82 @@
             document.body.appendChild(LIC.janEl)
             LIC.janEl.classList.add('jan-on')
             irPara('checklist') // etapas sequenciais: começa no checklist
+          }
+
+          /* clique numa licitação FORA da lista local (lista vazia, ainda
+             carregando, ou desatualizada): em vez de alertar de imediato,
+             pergunta o estado direto ao servidor pela ponte
+             (planner.licitacao.carregar) e espera a resposta em
+             ABERTURA_PENDENTE — mesmo padrão de SALVA_PENDENTE/CERT_PENDENTE.
+             Sem resposta em 4s (rede/servidor), avisa que não foi possível. */
+          function abrirJanelaPendente(id) {
+            ABERTURA_PENDENTE = {
+              id: id,
+              resposta: function (d) {
+                if (d.existe === false) {
+                  /* o servidor confirmou: o registro não existe mais —
+                     tira o card desatualizado da lista local e avisa */
+                  var restantes = []
+                  COMP_LISTA.forEach(function (l) {
+                    if (l.id !== id) restantes.push(l)
+                  })
+                  COMP_LISTA = restantes
+                  renderCompartilhado()
+                  alert('Esta licitação não está mais na lista compartilhada.')
+                  return
+                }
+                /* existe no servidor: entra na lista local (se ainda não
+                   está) e monta a janela com os dados recebidos */
+                var estado = d.estado && typeof d.estado === 'object' ? d.estado : null
+                var item = null
+                COMP_LISTA.forEach(function (l) {
+                  if (l.id === id) item = l
+                })
+                if (item) {
+                  if (estado) item.estado = estado
+                  if (!item.nome && d.nome) item.nome = d.nome
+                } else {
+                  item = {
+                    id: id,
+                    nome: d.nome || 'Licitação compartilhada',
+                    criadaEm: '',
+                    criadaPor: d.criadaPor || '',
+                    snapshot: null,
+                    estado: estado,
+                  }
+                  COMP_LISTA.push(item)
+                }
+                renderCompartilhado()
+                abrirJanelaComEstado(id, item, estado)
+              },
+            }
+            postParent('planner.licitacao.carregar', { lic_id: id })
+            window.setTimeout(function () {
+              if (ABERTURA_PENDENTE && ABERTURA_PENDENTE.id === id) {
+                ABERTURA_PENDENTE = null
+                alert(
+                  'Não foi possível abrir esta licitação agora. Verifique a conexão e tente de novo.',
+                )
+              }
+            }, 4000)
+          }
+
+          /* abre a janela da licitação compartilhada clicada */
+          function abrirJanelaLicitacao(id) {
+            var lic = null
+            COMP_LISTA.forEach(function (l) {
+              if (l.id === id) lic = l
+            })
+            if (lic) {
+              abrirJanelaComEstado(
+                id,
+                lic,
+                lic.estado && typeof lic.estado === 'object' ? lic.estado : null,
+              )
+              return
+            }
+            /* fora da lista local: pergunta ao servidor antes de desistir */
+            abrirJanelaPendente(id)
           }
 
           function montar() {

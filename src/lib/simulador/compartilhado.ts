@@ -274,8 +274,15 @@ export function iniciarCompartilhado({
         estado: reg.estado ?? null,
         criadaPor: reg.criada_por,
       })
-    } catch {
-      // Sem registro ainda (licitação só local): nada a aplicar.
+    } catch (e) {
+      if (ehNaoEncontrado(e)) {
+        // O servidor confirmou: NÃO existe registro desta licitação. Resposta
+        // explícita (existe:false) para o HTML distinguir "não existe" de
+        // "ainda carregando" — a abertura pendente mostra o aviso na hora.
+        enviar({ tipo: 'planner.licitacao.estado', lic_id: licId, existe: false })
+        return
+      }
+      // Sem rede ou sessão: o HTML resolve pela espera de 4s da abertura.
     }
   }
 
