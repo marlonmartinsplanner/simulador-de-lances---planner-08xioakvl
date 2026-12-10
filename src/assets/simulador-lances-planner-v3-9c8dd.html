@@ -7130,6 +7130,10 @@
           } else if (d.tipo === 'planner.certame.edital-lido') {
             /* IA do edital (aba Certames): JSON dos campos ou erro claro */
             certEditalLido(d)
+          } else if (d.tipo === 'planner.licitacao.edital-lido') {
+            /* IA do edital na JANELA da licitação (etapa 2 · EDITAL):
+               preenche Objeto/Cidade/Valor; erro aparece no aviso da etapa */
+            if (typeof window.__janEditalLido === 'function') window.__janEditalLido(d)
           }
         })
 
@@ -12863,10 +12867,17 @@
           }
 
           /* ---- etapa EDITAL (dados lidos do PDF, editáveis) ---- */
+          var JAN_LER_BUSY = false
+
           function etapaEdital(c) {
             var d = LIC.jan.editalDados
             c.innerHTML =
               '<h3>Dados do edital</h3>' +
+              '<div class="row" style="margin-top:8px">' +
+              '<button class="act ghost sm" id="janEdLerEdital">📄 Anexar edital e preencher (IA)</button>' +
+              '<span id="janEdAviso" style="font-size:11.5px;color:var(--txt2)"></span>' +
+              '<input type="file" id="janEdArquivo" accept=".pdf,application/pdf" style="display:none">' +
+              '</div>' +
               '<div class="grid g2" style="margin-top:8px">' +
               '<div style="grid-column:1/-1"><label for="janObjeto">Objeto da obra/licitação</label>' +
               '<input id="janObjeto" autocomplete="off" value="' +
@@ -12891,6 +12902,7 @@
             c.querySelector('#janEdVoltar').addEventListener('click', function () {
               mostrarEtapa('checklist')
             })
+            c.querySelector('#janEdLerEdital').addEventListener('click', janLerEdital)
             c.querySelector('#janEdOk').addEventListener('click', function () {
               d.objeto = c.querySelector('#janObjeto').value.trim()
               d.cidade = c.querySelector('#janCidade').value.trim()
@@ -12900,6 +12912,81 @@
               d.pisoPct = isNaN(p) ? 85 : Math.max(1, Math.min(100, p))
               mostrarEtapa('parametros')
             })
+          }
+
+          /* IA do edital na janela: escolher PDF → a ponte React extrai o
+             texto (pdf.js), chama a MESMA rota da aba Certames
+             (/backend/v1/certames/ler-edital) e responde em
+             planner.licitacao.edital-lido → janEditalLido. A IA SÓ PREENCHE:
+             nada é salvo no servidor aqui — o salvar segue sendo Concluir
+             EDITAL → PARÂMETROS → sincronizarEstadoCompartilhado. O PISO
+             ECONÔMICO INTERNO nunca é alterado pela IA. */
+          function janLerEdital() {
+            var av = LIC.janEl ? LIC.janEl.querySelector('#janEdAviso') : null
+            var b = LIC.janEl ? LIC.janEl.querySelector('#janEdLerEdital') : null
+            var inp = LIC.janEl ? LIC.janEl.querySelector('#janEdArquivo') : null
+            if (!b || !inp) return
+            if (JAN_LER_BUSY) return
+            if (inp.files && inp.files.length) inp.value = ''
+            inp.click()
+            inp.onchange = function () {
+              var f = inp.files && inp.files[0]
+              if (!f) return
+              JAN_LER_BUSY = true
+              b.disabled = true
+              b.textContent = '⏳ Lendo o edital…'
+              if (av) {
+                av.style.color = 'var(--txt2)'
+                av.textContent = 'Extraindo o texto do edital e consultando a IA…'
+              }
+              postParent('planner.licitacao.ler-edital', { arquivo: f })
+            }
+          }
+
+          function janEditalLido(d) {
+            JAN_LER_BUSY = false
+            var av = LIC.janEl ? LIC.janEl.querySelector('#janEdAviso') : null
+            var b = LIC.janEl ? LIC.janEl.querySelector('#janEdLerEdital') : null
+            if (b) {
+              b.disabled = false
+              b.textContent = '📄 Anexar edital e preencher (IA)'
+            }
+            if (!av) return
+            if (!d || !d.ok) {
+              av.style.color = 'var(--bad)'
+              av.textContent = '✗ ' + (d && d.erro ? d.erro : 'Falha ao ler o edital.')
+              return
+            }
+            /* reabriu a etapa/fechou a janela enquanto a IA lia: os campos
+               atuais não existem mais — nada a preencher */
+            var objeto = LIC.janEl ? LIC.janEl.querySelector('#janObjeto') : null
+            if (!objeto) return
+            var j = d.dados || {}
+            /* preenchimento não destrutivo: só campos que a IA trouxe; o
+               que já foi digitado antes fica como está */
+            if (j.objeto) objeto.value = String(j.objeto)
+            if (j.municipio) {
+              var cid = LIC.janEl.querySelector('#janCidade')
+              if (cid) cid.value = String(j.municipio)
+            }
+            var v = Number(j.valor_estimado)
+            if (isFinite(v) && v > 0) {
+              var val = LIC.janEl.querySelector('#janValor')
+              if (val) val.value = String(Math.round(v * 100) / 100).replace('.', ',')
+            }
+            /* nº do certame/portal/órgão/data da sessão: a etapa EDITAL não
+               tem esses campos — são simplesmente ignorados (a IA não cria
+               campos novos). PISO ECONÔMICO INTERNO permanece intocado. */
+            var faltando = []
+            if (!objeto.value) faltando.push('objeto')
+            var janCid = LIC.janEl.querySelector('#janCidade')
+            if (!janCid || !janCid.value) faltando.push('cidade/UF')
+            var janVal = LIC.janEl.querySelector('#janValor')
+            if (!janVal || !janVal.value) faltando.push('valor estimado')
+            av.style.color = 'var(--ok)'
+            av.textContent = faltando.length
+              ? '✓ Edital lido — confira e complete: ' + faltando.join(', ') + '.'
+              : '✓ Edital lido — confira os campos antes de concluir.'
           }
 
           /* ---- etapa PARAMETROS (valor licitado, orçamento, intervalo, piso) ---- */
@@ -12974,6 +13061,8 @@
 
           /* exposto para os handlers internos do app */
           window.__janelaLicitacaoAbrir = abrirJanelaLicitacao
+          /* resposta da IA do edital (pont React → planner.licitacao.edital-lido) */
+          window.__janEditalLido = janEditalLido
         })()
         /* o botão "Abrir" do card compartilhado usa a janela da licitação;
            se o módulo da janela não carregou, abre direto na aba checklist */

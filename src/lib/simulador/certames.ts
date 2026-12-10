@@ -52,6 +52,9 @@ interface MensagemComArquivo extends MessageEvent {
   arquivo: File
 }
 
+/** Resposta da leitura por IA: dados do agente ou mensagem de erro clara. */
+type RespostaLeitura = (ok: boolean, dados?: Dicionario, erro?: string) => void
+
 function eDicionario(v: unknown): v is Dicionario {
   return typeof v === 'object' && v !== null
 }
@@ -235,6 +238,11 @@ export function iniciarCertames({
       case 'planner.certame.ler-edital':
         void lerEditalPorIa(ev as unknown as MensagemComArquivo)
         break
+      // IA do edital na JANELA da licitação (etapa 2 · EDITAL): mesmo
+      // processamento (pdf.js + rota do agente), resposta própria.
+      case 'planner.licitacao.ler-edital':
+        void lerEditalJanela(ev as unknown as MensagemComArquivo)
+        break
     }
   }
 
@@ -252,16 +260,34 @@ export function iniciarCertames({
     return 'Falha ao salvar o certame no servidor. Verifique a conexão e tente de novo.'
   }
 
-  /** IA do edital: recebe o File via objeto de mensagem e processa a leitura. */
+  /** IA do edital da ABA CERTAMES: valida, extrai o texto e responde na fila dela. */
   async function lerEditalPorIa(ev: MensagemComArquivo) {
-    const arquivo = ev.arquivo
-    const resposta = (ok: boolean, dados?: Dicionario, erro?: string) =>
+    await processarEdital(ev.arquivo, (ok, dados, erro) =>
       enviar({
         tipo: 'planner.certame.edital-lido',
         ok,
         ...(ok ? { dados } : {}),
         ...(erro ? { erro } : {}),
-      })
+      }),
+    )
+  }
+
+  /** IA do edital na JANELA da licitação: MESMA validação/extração/rota,
+     resposta na fila da janela (planner.licitacao.edital-lido). Nada é
+     salvo no servidor — a IA só devolve os campos para o formulário. */
+  async function lerEditalJanela(ev: MensagemComArquivo) {
+    await processarEdital(ev.arquivo, (ok, dados, erro) =>
+      enviar({
+        tipo: 'planner.licitacao.edital-lido',
+        ok,
+        ...(ok ? { dados } : {}),
+        ...(erro ? { erro } : {}),
+      }),
+    )
+  }
+
+  /** Núcleo comum das duas leituras por IA (Certames e janela da licitação). */
+  async function processarEdital(arquivo: unknown, resposta: RespostaLeitura): Promise<void> {
     try {
       if (!(arquivo instanceof File)) {
         resposta(false, undefined, 'Escolha o arquivo do edital (.pdf) antes de ler.')
