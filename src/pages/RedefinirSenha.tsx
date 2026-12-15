@@ -14,6 +14,23 @@ type Estado = 'formulario' | 'salvando' | 'sucesso' | 'erro'
 type Erros = Partial<Record<'senha' | 'confirmacao', string>>
 
 /**
+ * Aviso de falha do submit, SEMPRE visível em vermelho (role="alert") dentro do
+ * card: nada pode morrer em silêncio — nem validação, nem erro do servidor, nem
+ * falha de rede (relato da v0.0.93: o formulário "não fazia nada" e NENHUMA
+ * chamada confirm-password-reset chegava ao servidor).
+ */
+function avisoErro(texto: string) {
+  return (
+    <p
+      role="alert"
+      className="rounded-md border border-[#be1e2d]/30 bg-[#be1e2d]/[0.06] px-3 py-2 text-[13px] font-medium text-[#be1e2d]"
+    >
+      {texto}
+    </p>
+  )
+}
+
+/**
  * Distingue, no erro do confirm-password-reset, o que o USUÁRIO pode corrigir
  * na própria tela (senha curta, senhas diferentes — o servidor responde 400
  * com detalhes por campo) de um link inválido/expirado/usado. Sem isso, uma
@@ -60,8 +77,15 @@ const schema = z
  */
 export default function RedefinirSenha() {
   const navigate = useNavigate()
-  const [token] = useState(() => new URLSearchParams(window.location.search).get('token') ?? '')
+  // Token do link: o template do e-mail (migration 0027) monta
+  // /reset-password?token={TOKEN}. trim() defende contra espaços/quebra de
+  // linha que clientes de e-mail costumam anexar ao link no final.
+  const [token] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return (params.get('token') ?? '').trim()
+  })
   const [estado, setEstado] = useState<Estado>(() => (token ? 'formulario' : 'erro'))
+  const [erroGeral, setErroGeral] = useState('')
   const [senha, setSenha] = useState('')
   const [confirmacao, setConfirmacao] = useState('')
   const [erros, setErros] = useState<Erros>({})
@@ -72,7 +96,7 @@ export default function RedefinirSenha() {
   async function aoEnviar(ev: React.FormEvent) {
     ev.preventDefault()
     if (estado === 'salvando') return
-
+    setErroGeral('')
     const parsed = schema.safeParse({ senha, confirmacao })
     if (!parsed.success) {
       const novos: Erros = {}
@@ -81,6 +105,7 @@ export default function RedefinirSenha() {
         if (campo && !novos[campo]) novos[campo] = item.message
       }
       setErros(novos)
+      setErroGeral('Confira os campos destacados abaixo e tente novamente.')
       return
     }
     setErros({})
@@ -97,11 +122,21 @@ export default function RedefinirSenha() {
       const deCampo = errosDoServidor(error)
       if (deCampo) {
         setErros(deCampo)
+        setErroGeral('Confira os campos destacados abaixo e tente novamente.')
         setEstado('formulario')
         return
       }
-      // Token inválido, expirado ou já usado (o PocketBase responde 400
-      // sem detalhe de campo).
+      // Falha de REDE (status 0: o servidor nem respondeu) tem aviso próprio e
+      // deixa o formulário aberto para tentar de novo — nunca falha silenciosa.
+      if (error instanceof ClientResponseError && error.status === 0) {
+        setErroGeral(
+          'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.',
+        )
+        setEstado('formulario')
+        return
+      }
+      // Token inválido, expirado ou já usado (o PocketBase responde 400 sem
+      // detalhe de campo): estado "erro" com aviso vermelho visível.
       setEstado('erro')
     }
   }
@@ -116,6 +151,7 @@ export default function RedefinirSenha() {
             {(estado === 'formulario' || estado === 'salvando') && (
               <form noValidate onSubmit={aoEnviar} className="space-y-4 text-left">
                 <div className="text-center">
+                  {erroGeral && <div className="mb-4 text-left">{avisoErro(erroGeral)}</div>}
                   <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
                     Definir nova senha
                   </h1>
@@ -186,7 +222,7 @@ export default function RedefinirSenha() {
                   <CheckCircle2 className="h-7 w-7 text-[#1860a8]" />
                 </div>
                 <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
-                  ✓ Senha redefinida com sucesso
+                  ✓ Senha redefinida com sucesso.
                 </h1>
                 <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
                   Sua nova senha já está valendo. Volte ao login e entre com ela.
@@ -218,9 +254,9 @@ export default function RedefinirSenha() {
                 <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
                   Não foi possível redefinir a senha
                 </h1>
+                {avisoErro('Este link de redefinição é inválido, expirou ou já foi usado.')}
                 <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
-                  Este link é inválido, expirou ou já foi usado. Volte ao login e use “Esqueci minha
-                  senha” para receber um novo link.
+                  Volte ao login e use “Esqueci minha senha” para receber um novo link.
                 </p>
                 <div className="mt-6">
                   <Button
