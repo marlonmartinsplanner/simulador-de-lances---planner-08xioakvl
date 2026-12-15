@@ -1461,6 +1461,107 @@
         margin: 12px 0 6px;
         font-size: 15px;
       }
+      /* v0.0.93 — Painel de acompanhamento da disputa (formato da planilha Excel):
+         cartões de indicadores com cabeçalho azul-marinho + dois gráficos SVG puro */
+      .pd-linha {
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+      }
+      .pd-ind {
+        border: 1px solid var(--borda);
+        border-radius: 8px;
+        overflow: hidden;
+        background: #fff;
+        box-shadow: 0 2px 8px rgba(20, 60, 110, 0.05);
+      }
+      .pd-ind .pd-lb {
+        background: linear-gradient(150deg, #0e3d70, #14538f);
+        color: #fff;
+        font-size: 9.5px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        text-align: center;
+        padding: 6px 6px;
+        line-height: 1.3;
+      }
+      .pd-ind .pd-vl {
+        font-size: 15.5px;
+        font-weight: 800;
+        text-align: center;
+        padding: 9px 8px;
+        font-variant-numeric: tabular-nums;
+        color: var(--azul);
+      }
+      .pd-ind .pd-ex {
+        font-size: 9.5px;
+        color: var(--txt2);
+        text-align: center;
+        padding: 0 8px 7px;
+        line-height: 1.35;
+      }
+      .pd-ind.pd-st-card .pd-vl {
+        font-size: 12px;
+        line-height: 1.3;
+        white-space: normal;
+        padding: 11px 8px;
+      }
+      .pd-st-ok {
+        background: var(--okbg);
+        color: var(--ok);
+      }
+      .pd-st-warn {
+        background: var(--warnbg);
+        color: var(--warn);
+      }
+      .pd-st-info {
+        background: var(--infobg);
+        color: var(--info);
+      }
+      .pd-st-bad {
+        background: var(--badbg);
+        color: var(--bad);
+      }
+      .pd-st-bad2 {
+        background: #ffcccc;
+        color: #8f1414;
+      }
+      .pd-grafos {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        margin-top: 12px;
+      }
+      .pd-grafico {
+        border: 1px solid var(--borda);
+        border-radius: 8px;
+        padding: 10px 10px 6px;
+        background: #fff;
+      }
+      .pd-grafico-tit {
+        font-size: 11px;
+        font-weight: 800;
+        color: var(--azul);
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        margin-bottom: 6px;
+      }
+      .pd-grafico svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .pd-rodape {
+        margin-top: 12px;
+        background: var(--warnbg);
+        color: var(--warn);
+        font-size: 12px;
+        font-weight: 700;
+        padding: 9px 12px;
+        border-radius: 8px;
+        border: 1px solid #f0d896;
+      }
     </style>
     <style>
       :root {
@@ -2270,6 +2371,37 @@
             <button class="act ghost sm" id="btnCsv">Baixar rodadas (.csv)</button>
             <button class="act ghost sm" id="btnLimparRodadas">Limpar rodadas</button>
           </div>
+        </div>
+
+        <div class="card" id="painelDisputaCard">
+          <h2><span class="n">3</span>Painel de acompanhamento da disputa</h2>
+          <p class="sub">
+            Indicadores e gráficos no formato da planilha Excel, alimentados <b>apenas</b> pelas
+            rodadas registradas acima — Concorrente em azul, Planner em laranja.
+          </p>
+          <div id="painelDisputaVazio" class="alerta a-info">
+            Registre a primeira rodada na seção <b>1. Lances da rodada</b> para o painel acordar.
+          </div>
+          <div id="painelIndicadores" class="pd-linha" style="display: none"></div>
+          <div id="painelGrafos" class="pd-grafos" style="display: none">
+            <div class="pd-grafico">
+              <div class="pd-grafico-tit">Evolução dos lances por rodada (R$)</div>
+              <svg
+                id="grafLances"
+                role="img"
+                aria-label="Gráfico da evolução dos lances por rodada: concorrente em azul e Planner em laranja"
+              ></svg>
+            </div>
+            <div class="pd-grafico">
+              <div class="pd-grafico-tit">Evolução dos descontos (%)</div>
+              <svg
+                id="grafDescontos"
+                role="img"
+                aria-label="Gráfico da evolução dos descontos em porcentagem por rodada: concorrente em azul e Planner em laranja"
+              ></svg>
+            </div>
+          </div>
+          <div id="painelRodape" class="pd-rodape" style="display: none"></div>
         </div>
       </section>
 
@@ -5061,6 +5193,281 @@
               '<div class="alerta a-warn"><b>Intervalo mínimo não configurado</b> — o lance não será ' +
               'calculado até que o valor do edital seja informado na aba Parâmetros.</div>'
           }
+          renderPainelDisputa()
+        }
+
+        /* =====================================================================
+           v0.0.93 — PAINEL DE ACOMPANHAMENTO DA DISPUTA (formato da planilha)
+           Cartões de indicadores + dois gráficos de linha em SVG puro (sem
+           biblioteca). Alimentado SOMENTE pelas rodadas registradas na disputa.
+           ===================================================================== */
+        function pdClasseStatus(cod) {
+          if (cod === 'VALIDO') return 'pd-st-ok'
+          if (cod === 'GARANTIA') return 'pd-st-warn'
+          if (cod === 'MANTER') return 'pd-st-info'
+          if (cod === 'INEX') return 'pd-st-bad2'
+          if (cod === 'PISO' || cod === 'INVALIDO') return 'pd-st-bad'
+          return ''
+        }
+
+        function pdInd(lb, vl, ex, st) {
+          return (
+            '<div class="pd-ind' +
+            (st ? ' pd-st-card' : '') +
+            '">' +
+            '<div class="pd-lb">' +
+            lb +
+            '</div>' +
+            '<div class="pd-vl' +
+            (st ? ' ' + st : '') +
+            '">' +
+            vl +
+            '</div>' +
+            (ex ? '<div class="pd-ex">' + ex + '</div>' : '') +
+            '</div>'
+          )
+        }
+
+        /* gráfico de linha em SVG: eixo, escala, grade e legenda; responsivo
+           (viewBox) — Concorrente em azul, Planner em laranja, como a planilha */
+        function pdDesenharGrafico(id, conc, nosso, fmtY) {
+          var svg = $(id)
+          if (!svg) return
+          var n = conc.length
+          if (!n) {
+            svg.innerHTML = ''
+            return
+          }
+          var lo = Infinity,
+            hi = -Infinity
+          conc.concat(nosso).forEach(function (v) {
+            if (v == null || isNaN(v)) return
+            if (v < lo) lo = v
+            if (v > hi) hi = v
+          })
+          if (lo === Infinity) {
+            svg.innerHTML = ''
+            return
+          }
+          if (hi - lo < 1e-9) {
+            var h2 = Math.abs(hi) * 0.01 + 1
+            hi += h2
+            lo -= h2
+          }
+          var pad = (hi - lo) * 0.08
+          hi += pad
+          lo -= pad
+          var W = 480,
+            H = 232,
+            mL = 66,
+            mR = 10,
+            mT = 12,
+            mB = 36
+          var pl = mL,
+            pr = W - mR,
+            pt = mT,
+            pb = H - mB
+          function X(i) {
+            return n === 1 ? (pl + pr) / 2 : pl + ((pr - pl) * i) / (n - 1)
+          }
+          function Y(v) {
+            return pb - ((pb - pt) * (v - lo)) / (hi - lo)
+          }
+          var out = '',
+            k
+          var g = 5
+          for (k = 0; k <= g; k++) {
+            var yv = lo + ((hi - lo) * k) / g,
+              yy = Y(yv)
+            out +=
+              '<line x1="' +
+              pl +
+              '" y1="' +
+              yy +
+              '" x2="' +
+              pr +
+              '" y2="' +
+              yy +
+              '" stroke="#e3e8f2" stroke-width="1"/>'
+            out +=
+              '<text x="' +
+              (pl - 5) +
+              '" y="' +
+              (yy + 3) +
+              '" text-anchor="end" font-size="8.5" fill="#5a6478">' +
+              fmtY(yv) +
+              '</text>'
+          }
+          out +=
+            '<line x1="' +
+            pl +
+            '" y1="' +
+            pt +
+            '" x2="' +
+            pl +
+            '" y2="' +
+            pb +
+            '" stroke="#8b93a5" stroke-width="1.2"/>'
+          out +=
+            '<line x1="' +
+            pl +
+            '" y1="' +
+            pb +
+            '" x2="' +
+            pr +
+            '" y2="' +
+            pb +
+            '" stroke="#8b93a5" stroke-width="1.2"/>'
+          var passo = Math.max(1, Math.ceil(n / 12))
+          for (k = 0; k < n; k += passo) {
+            var xx = X(k)
+            out +=
+              '<line x1="' +
+              xx +
+              '" y1="' +
+              pb +
+              '" x2="' +
+              xx +
+              '" y2="' +
+              (pb + 4) +
+              '" stroke="#8b93a5"/>'
+            out +=
+              '<text x="' +
+              xx +
+              '" y="' +
+              (pb + 15) +
+              '" text-anchor="middle" font-size="9" fill="#5a6478">' +
+              (k + 1) +
+              '</text>'
+          }
+          function caminho(arr, cor) {
+            var pontos = [],
+              j
+            for (j = 0; j < arr.length; j++) {
+              if (arr[j] == null || isNaN(arr[j])) continue
+              pontos.push(X(j) + ',' + Y(arr[j]))
+            }
+            if (!pontos.length) return ''
+            var s =
+              '<polyline points="' +
+              pontos.join(' ') +
+              '" fill="none" stroke="' +
+              cor +
+              '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'
+            for (j = 0; j < arr.length; j++) {
+              if (arr[j] == null || isNaN(arr[j])) continue
+              s += '<circle cx="' + X(j) + '" cy="' + Y(arr[j]) + '" r="2.4" fill="' + cor + '"/>'
+            }
+            return s
+          }
+          out += caminho(nosso, '#e07b26')
+          out += caminho(conc, '#1860a8')
+          out +=
+            '<g font-size="10.5" font-weight="700">' +
+            '<line x1="' +
+            (pr - 182) +
+            '" y1="' +
+            (H - 6) +
+            '" x2="' +
+            (pr - 162) +
+            '" y2="' +
+            (H - 6) +
+            '" stroke="#1860a8" stroke-width="3"/>' +
+            '<text x="' +
+            (pr - 156) +
+            '" y="' +
+            (H - 2.5) +
+            '" fill="#1b2333">Concorrente</text>' +
+            '<line x1="' +
+            (pr - 80) +
+            '" y1="' +
+            (H - 6) +
+            '" x2="' +
+            (pr - 60) +
+            '" y2="' +
+            (H - 6) +
+            '" stroke="#e07b26" stroke-width="3"/>' +
+            '<text x="' +
+            (pr - 54) +
+            '" y="' +
+            (H - 2.5) +
+            '" fill="#1b2333">Planner</text>' +
+            '</g>'
+          svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H)
+          svg.innerHTML = out
+        }
+
+        function renderPainelDisputa() {
+          var inds = $('painelIndicadores')
+          if (!inds) return
+          var vazio = $('painelDisputaVazio')
+          var grafos = $('painelGrafos')
+          var rodape = $('painelRodape')
+          // rodapé amarelo da planilha: estado do piso interno
+          if (rodape) {
+            rodape.style.display = 'block'
+            rodape.innerHTML =
+              S.piso > 0
+                ? 'Preço mínimo interno configurado: o simulador não sugerirá lance abaixo do piso definido.'
+                : '<b>Preço mínimo interno NÃO configurado</b> — defina o piso na aba Parâmetros da licitação: sem ele o simulador só para nos limites legais.'
+          }
+          // base dos limites legais 75%/85%: orçamento estimado da administração;
+          // sem ele, usa o valor licitado inicial e deixa isso claro nos cartões
+          var baseLegal = S.orcamento > 0 ? S.orcamento : S.inicial
+          var notaBase =
+            S.orcamento > 0
+              ? 'base: orçamento estimado da administração'
+              : 'base: valor licitado inicial (orçamento estimado não informado)'
+          var u = S.rodadas[S.rodadas.length - 1]
+          if (!u) {
+            inds.style.display = 'none'
+            inds.innerHTML = ''
+            if (vazio) vazio.style.display = 'block'
+            if (grafos) grafos.style.display = 'none'
+            return
+          }
+          if (vazio) vazio.style.display = 'none'
+          inds.style.display = 'grid'
+          if (grafos) grafos.style.display = 'grid'
+          inds.innerHTML =
+            pdInd('Valor licitado', S.inicial > 0 ? money(S.inicial) : '—') +
+            pdInd('Último lance concorrente', money(u.concorrente)) +
+            pdInd('Nosso lance atual / sugestão', u.sugerido ? money(u.sugerido) : 'NÃO OFERTAR') +
+            pdInd('Nosso desconto atual', pct(u.nossoDescPct)) +
+            pdInd('Status do último lance', esc(u.alerta || '—'), '', pdClasseStatus(u.cod)) +
+            pdInd('Preço mínimo interno', S.piso > 0 ? money(S.piso) : 'não configurado') +
+            pdInd('Folga até o piso', u.folga != null ? money(u.folga) : '—') +
+            pdInd('Limite legal 75%', baseLegal > 0 ? money(baseLegal * 0.75) : '—', notaBase) +
+            pdInd('Limite garantia 85%', baseLegal > 0 ? money(baseLegal * 0.85) : '—', notaBase)
+          // séries dos gráficos: por rodada, concorrente e nosso (carrega o
+          // último valor válido para frente quando a rodada não tem sugestão)
+          var concV = [],
+            nossoV = [],
+            concD = [],
+            nossoD = [],
+            ultV = null,
+            ultD = null
+          S.rodadas.forEach(function (r) {
+            concV.push(r.concorrente)
+            if (r.sugerido != null && !isNaN(r.sugerido)) ultV = r.sugerido
+            nossoV.push(ultV)
+            concD.push(r.descConcPct)
+            if (r.nossoDescPct != null && !isNaN(r.nossoDescPct)) ultD = r.nossoDescPct
+            nossoD.push(ultD)
+          })
+          pdDesenharGrafico('grafLances', concV, nossoV, function (v) {
+            if (Math.abs(v) >= 1e6)
+              return (
+                (v / 1e6).toLocaleString('pt-BR', {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                }) + ' mi'
+              )
+            return Math.round(v).toLocaleString('pt-BR')
+          })
+          pdDesenharGrafico('grafDescontos', concD, nossoD, function (v) {
+            return (v * 100).toFixed(1).replace('.', ',') + '%'
+          })
         }
 
         /* ---------- VENCEDOR na disputa ---------- */
