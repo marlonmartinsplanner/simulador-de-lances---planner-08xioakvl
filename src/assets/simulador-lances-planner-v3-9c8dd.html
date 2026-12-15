@@ -12943,10 +12943,6 @@
           document.addEventListener('keydown', function (ev) {
             var tag = ((ev.target && ev.target.tagName) || '').toLowerCase()
             if (tag === 'input' || tag === 'textarea' || tag === 'select') return
-            if (ev.key === 'c' || ev.key === 'C') {
-              cronoNovo()
-              return
-            }
             var n = parseInt(ev.key, 10)
             if (!isNaN(n) && n >= 1 && n <= CRONOS.length) cronoIniciar(CRONOS[n - 1].id)
           })
