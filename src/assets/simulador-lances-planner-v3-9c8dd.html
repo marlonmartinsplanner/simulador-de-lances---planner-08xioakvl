@@ -3942,7 +3942,6 @@
           atual.push(nova)
           gravarLics(atual)
           definirLicitacaoAtiva(nova.id)
-          sincronizarCompartilhada(nova.id)
           /* zera apenas o estado POR LICITAÇÃO (S novo, checklist e cronômetros
              vazios) — histórico e indicadores globais permanecem */
           Object.keys(S).forEach(function (k) {
@@ -3959,6 +3958,8 @@
           } catch (e) {}
           /* histórico, indicadores, taxa de sucesso e auditoria são GLOBAIS:
              nunca são apagados nem filtrados ao criar/trocar licitação */
+          /* envia a licitação nova já com o estado zerado (S acabou de ser reiniciado) */
+          sincronizarCompartilhada(nova.id)
           regAud('Início', 'Criou licitação ' + nome, 'abas por licitação zeradas')
           render()
           /* etapas agora vivem DENTRO da janela da licitação — abre direto nela */
@@ -7423,10 +7424,17 @@
           lerLics().forEach(function (l) {
             if (l.id === id) alvo = l
           })
-          if (!alvo) return
-          postParent('planner.licitacao.salvar', {
-            lic: { id: alvo.id, nome: alvo.nome, criadaEm: alvo.criadaEm, snapshot: alvo.snapshot },
-          })
+          if (!alvo || SYNC_PAUSA) return
+          var lic = {
+            id: alvo.id,
+            nome: alvo.nome,
+            criadaEm: alvo.criadaEm,
+            snapshot: alvo.snapshot,
+          }
+          /* o estado completo (checklist/edital/parâmetros) vai SEMPRE junto, e só
+             quando for da licitação ativa: nunca grava estado vazio por cima do salvo */
+          if (id === idLicitacaoAtiva()) lic.estado = lerEstadoAtual()
+          postParent('planner.licitacao.salvar', { lic: lic })
         }
         /* abre uma licitação da equipe: traz a versão compartilhada para este
            navegador e pede ao React o ESTADO completo (checklist/edital/
@@ -7454,9 +7462,16 @@
               snapshot: rem.snapshot,
             })
           gravarLics(lics)
-          if (id === idLicitacaoAtiva()) {
-            if (rem.snapshot) aplicarSnapshotLicitacao(rem.snapshot)
-          } else trocarLicitacao(id)
+          /* a licitação que estava ativa leva o que foi alterado até aqui */
+          if (id !== idLicitacaoAtiva()) salvarLicitacaoAtual()
+          SYNC_PAUSA++
+          try {
+            if (id === idLicitacaoAtiva()) {
+              if (rem.snapshot) aplicarSnapshotLicitacao(rem.snapshot)
+            } else trocarLicitacao(id)
+          } finally {
+            SYNC_PAUSA--
+          }
           regAud(
             'Início',
             'Abriu licitação compartilhada ' + rem.nome,
@@ -7467,11 +7482,12 @@
           renderChecklistAba()
           renderInicio()
           irPara('inicio')
-          sincronizarCompartilhada(id)
           postParent('planner.licitacao.carregar', { lic_id: id })
         }
         /* mapa etapa por licitação (o estado completo fica salvo no servidor) */
         var EST_ETAPAS = Object.create(null)
+        /* >0 enquanto o estado vindo do servidor é aplicado: nada é reenviado nesse intervalo */
+        var SYNC_PAUSA = 0
         /* aplica o estado completo recebido do servidor na licitação ativa */
         function aplicarEstadoCompartilhado(estado) {
           if (!estado || typeof estado !== 'object') return
@@ -7481,10 +7497,13 @@
           if (e !== 'checklist' && e !== 'edital' && e !== 'parametros' && e !== 'disputa')
             e = 'checklist'
           EST_ETAPAS[id] = e
-          try {
-            if (estado.checklist && typeof estado.checklist === 'object')
+          /* o checklist do servidor passa a ser o de S (lerChecklist lê S primeiro) */
+          if (estado.checklist && typeof estado.checklist === 'object') {
+            S.checklist = JSON.parse(JSON.stringify(estado.checklist))
+            try {
               localStorage.setItem(CKC, JSON.stringify(estado.checklist))
-          } catch (ex) {}
+            } catch (ex) {}
+          }
           if (estado.editalDados && typeof estado.editalDados === 'object')
             S.editalDados = estado.editalDados
           if (estado.parametros && typeof estado.parametros === 'object') {
@@ -7502,7 +7521,12 @@
           if (estado.disputa && Array.isArray(estado.disputa.rodadas))
             S.rodadas = estado.disputa.rodadas.slice()
           regAud('Início', 'Carregou estado compartilhado', 'etapa: ' + e)
-          save()
+          SYNC_PAUSA++
+          try {
+            save()
+          } finally {
+            SYNC_PAUSA--
+          }
           render()
           renderChecklistAba()
           renderCompartilhado()
@@ -13318,6 +13342,8 @@
               salvoPor: (salvo && salvo.salvoPor) || lic.criadaPor || '',
             }
             abrirCompartilhada(id) // aplica snapshot/estado no motor + licitação ativa
+            // estado salvo no servidor é o que vale para a janela (checklist/edital/parâmetros)
+            if (salvo) aplicarEstadoCompartilhado(salvo)
             montar()
             document.body.appendChild(LIC.janEl)
             LIC.janEl.classList.add('jan-on')
@@ -13499,11 +13525,26 @@
                 if (inp.checked) LIC.jan.checklist[inp.dataset.ck] = true
                 else delete LIC.jan.checklist[inp.dataset.ck]
                 inp.closest('.chk').classList.toggle('feito', inp.checked)
+                // grava na licitação (S.checklist → save → servidor)
+                gravarChecklist(JSON.parse(JSON.stringify(LIC.jan.checklist)))
               })
             })
             c.querySelector('#janCkOk').addEventListener('click', function () {
               mostrarEtapa('edital')
             })
+          }
+
+          /* grava os DADOS DO EDITAL da janela em S.editalDados (→ save → servidor) */
+          function gravarEditalJanela(c) {
+            var d = LIC.jan.editalDados
+            d.objeto = c.querySelector('#janObjeto').value.trim()
+            d.cidade = c.querySelector('#janCidade').value.trim()
+            var x = parseInput((c.querySelector('#janValor').value || '').trim())
+            d.valor = x && x > 0 ? x : null
+            var p = parseFloat(String(c.querySelector('#janPisoPct').value).replace(',', '.'))
+            d.pisoPct = isNaN(p) ? 85 : Math.max(1, Math.min(100, p))
+            S.editalDados = JSON.parse(JSON.stringify(d))
+            save()
           }
 
           /* ---- etapa EDITAL (dados lidos do PDF, editáveis) ---- */
@@ -13539,17 +13580,17 @@
               '<div class="row" style="margin-top:12px">' +
               '<button class="act ghost sm" id="janEdVoltar">← Voltar ao CHECKLIST</button>' +
               '<button class="act" id="janEdOk">Concluir EDITAL → seguir para PARÂMETROS</button></div>'
+            ;['#janObjeto', '#janCidade', '#janValor', '#janPisoPct'].forEach(function (s) {
+              c.querySelector(s).addEventListener('change', function () {
+                gravarEditalJanela(c)
+              })
+            })
             c.querySelector('#janEdVoltar').addEventListener('click', function () {
               mostrarEtapa('checklist')
             })
             c.querySelector('#janEdLerEdital').addEventListener('click', janLerEdital)
             c.querySelector('#janEdOk').addEventListener('click', function () {
-              d.objeto = c.querySelector('#janObjeto').value.trim()
-              d.cidade = c.querySelector('#janCidade').value.trim()
-              var x = parseInput((c.querySelector('#janValor').value || '').trim())
-              d.valor = x && x > 0 ? x : null
-              var p = parseFloat(String(c.querySelector('#janPisoPct').value).replace(',', '.'))
-              d.pisoPct = isNaN(p) ? 85 : Math.max(1, Math.min(100, p))
+              gravarEditalJanela(c)
               mostrarEtapa('parametros')
             })
           }
@@ -13630,6 +13671,36 @@
           }
 
           /* ---- etapa PARAMETROS (valor licitado, orçamento, intervalo, piso) ---- */
+          /* grava os PARÂMETROS da janela em S (motor/cronômetros) e no servidor */
+          function gravarParamsJanela(c) {
+            var p = LIC.jan.parametros
+            var le = function (id) {
+              var x = parseInput((c.querySelector(id).value || '').trim())
+              return x && x > 0 ? x : 0
+            }
+            p.inicial = le('#janInicial')
+            p.orcamento = le('#janOrcamento')
+            p.interv = le('#janInterv')
+            p.piso = le('#janPiso')
+            /* o motor usa ESTES valores na aba Disputa (cronômetros) */
+            S.inicial = p.inicial
+            S.orcamento = p.orcamento
+            S.interv = p.interv
+            S.piso = p.piso
+            if (p.inicial > 0 && LIC.jan.editalDados && LIC.jan.editalDados.pisoPct != null)
+              S.piso = p.piso || (p.inicial * LIC.jan.editalDados.pisoPct) / 100
+            if (
+              p.orcamento > 0 &&
+              !S.piso &&
+              LIC.jan.editalDados &&
+              LIC.jan.editalDados.pisoPct != null
+            )
+              S.piso = (p.orcamento * LIC.jan.editalDados.pisoPct) / 100
+            // o piso calculado também fica salvo, para reabrir com o mesmo valor
+            p.piso = S.piso || 0
+            save()
+          }
+
           function etapaParametros(c) {
             var p = LIC.jan.parametros
             c.innerHTML =
@@ -13659,30 +13730,13 @@
             c.querySelector('#janParVoltar').addEventListener('click', function () {
               mostrarEtapa('edital')
             })
+            ;['#janInicial', '#janOrcamento', '#janInterv', '#janPiso'].forEach(function (s) {
+              c.querySelector(s).addEventListener('change', function () {
+                gravarParamsJanela(c)
+              })
+            })
             c.querySelector('#janParOk').addEventListener('click', function () {
-              var le = function (id) {
-                var x = parseInput((c.querySelector(id).value || '').trim())
-                return x && x > 0 ? x : 0
-              }
-              p.inicial = le('#janInicial')
-              p.orcamento = le('#janOrcamento')
-              p.interv = le('#janInterv')
-              p.piso = le('#janPiso')
-              /* o motor usa ESTES valores na aba Disputa (cronômetros) */
-              S.inicial = p.inicial
-              S.orcamento = p.orcamento
-              S.interv = p.interv
-              S.piso = p.piso
-              if (p.inicial > 0 && LIC.jan.editalDados && LIC.jan.editalDados.pisoPct != null)
-                S.piso = p.piso || (p.inicial * LIC.jan.editalDados.pisoPct) / 100
-              if (
-                p.orcamento > 0 &&
-                !S.piso &&
-                LIC.jan.editalDados &&
-                LIC.jan.editalDados.pisoPct != null
-              )
-                S.piso = (p.orcamento * LIC.jan.editalDados.pisoPct) / 100
-              save()
+              gravarParamsJanela(c)
               render()
               EST_ETAPAS[LIC.id] = 'disputa'
               /* finalizar Parâmetros FECHA a janela e abre a aba 2. Disputa
