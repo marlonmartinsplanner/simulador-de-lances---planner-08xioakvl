@@ -7438,7 +7438,7 @@
         }
         /* abre uma licitação da equipe: traz a versão compartilhada para este
            navegador e pede ao React o ESTADO completo (checklist/edital/
-           parâmetros/etapa) gravado no servidor — não mais o do navegador */
+          parâmetros/etapa) gravado no servidor — não mais o do navegador */
         function abrirCompartilhada(id) {
           var rem = null
           COMP_LISTA.forEach(function (l) {
@@ -7497,6 +7497,26 @@
           if (e !== 'checklist' && e !== 'edital' && e !== 'parametros' && e !== 'disputa')
             e = 'checklist'
           EST_ETAPAS[id] = e
+          /* v0.0.97 — não zerar o estado local com vazio do servidor: o
+             checklist vazio (`{}`) ou os parâmetros zerados não são aplicados
+             quando o registro no servidor ainda não guarda nada; o local é
+             mantido e a próxima alteração envia tudo de novo */
+          var vazio = true
+          if (estado.checklist && Object.keys(estado.checklist).length) vazio = false
+          var pp = estado.parametros
+          if (
+            pp &&
+            typeof pp === 'object' &&
+            ((parseFloat(pp.inicial) || 0) > 0 ||
+              (parseFloat(pp.orcamento) || 0) > 0 ||
+              (parseFloat(pp.piso) || 0) > 0 ||
+              (parseFloat(pp.interv) || 0) > 0)
+          )
+            vazio = false
+          if (vazio) {
+            delete estado.checklist
+            delete estado.parametros
+          }
           /* o checklist do servidor passa a ser o de S (lerChecklist lê S primeiro) */
           if (estado.checklist && typeof estado.checklist === 'object') {
             S.checklist = JSON.parse(JSON.stringify(estado.checklist))
@@ -13128,6 +13148,9 @@
             localStorage.setItem(CKC, JSON.stringify(d))
           } catch (e) {}
           save()
+          /* vai para o SERVIDOR também: a janela da licitação e outro usuário
+             logado precisam ver o mesmo checklist (v0.0.97) */
+          sincronizarEstadoCompartilhado()
         }
 
         function renderChecklistAba() {
@@ -13168,7 +13191,6 @@
               else delete d[inp.dataset.ck]
               gravarChecklist(d)
               renderChecklistAba()
-              sincronizarEstadoCompartilhado()
             })
           })
           var res = $('chkResumoAba')
@@ -13545,6 +13567,9 @@
             d.pisoPct = isNaN(p) ? 85 : Math.max(1, Math.min(100, p))
             S.editalDados = JSON.parse(JSON.stringify(d))
             save()
+            /* vai para o SERVIDOR também: a janela da licitação e outro usuário
+               logado precisam ver os mesmos dados do edital (v0.0.97) */
+            sincronizarEstadoCompartilhado()
           }
 
           /* ---- etapa EDITAL (dados lidos do PDF, editáveis) ---- */
@@ -13699,6 +13724,9 @@
             // o piso calculado também fica salvo, para reabrir com o mesmo valor
             p.piso = S.piso || 0
             save()
+            /* vai para o SERVIDOR também: a janela da licitação e outro usuário
+               logado precisam ver os mesmos parâmetros (v0.0.97) */
+            sincronizarEstadoCompartilhado()
           }
 
           function etapaParametros(c) {
