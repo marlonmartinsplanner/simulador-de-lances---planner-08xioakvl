@@ -2388,6 +2388,8 @@
               <div class="pd-grafico-tit">Evolução dos lances por rodada (R$)</div>
               <svg
                 id="grafLances"
+                width="480"
+                height="232"
                 role="img"
                 aria-label="Gráfico da evolução dos lances por rodada: concorrente em azul e Planner em laranja"
               ></svg>
@@ -2396,6 +2398,8 @@
               <div class="pd-grafico-tit">Evolução dos descontos (%)</div>
               <svg
                 id="grafDescontos"
+                width="480"
+                height="232"
                 role="img"
                 aria-label="Gráfico da evolução dos descontos em porcentagem por rodada: concorrente em azul e Planner em laranja"
               ></svg>
@@ -5229,25 +5233,55 @@
           )
         }
 
-        /* gráfico de linha em SVG: eixo, escala, grade e legenda; responsivo
-           (viewBox) — Concorrente em azul, Planner em laranja, como a planilha */
-        function pdDesenharGrafico(id, conc, nosso, fmtY) {
+        /* gráfico de linha em SVG: eixo, escala, grade, legenda e valores nos
+           pontos; responsivo (viewBox fixado já na entrada — com o CSS
+           width:100%/height:auto o svg nunca colapsa numa faixa fina).
+           Concorrente em azul, Planner em laranja, como a planilha.
+           `semente` entra apenas na ESCALA (ex.: valor licitado inicial),
+           sem virar ponto traçado. Funciona com 1 rodada só. */
+        function pdDesenharGrafico(id, conc, nosso, fmtY, semente) {
           var svg = $(id)
           if (!svg) return
-          var n = conc.length
+          var W = 480,
+            H = 232,
+            mL = 66,
+            mR = 10,
+            mT = 14,
+            mB = 36
+          svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H)
+          svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+          var n = conc && conc.length ? conc.length : nosso && nosso.length ? nosso.length : 0
           if (!n) {
-            svg.innerHTML = ''
+            svg.innerHTML =
+              '<text x="' +
+              W / 2 +
+              '" y="' +
+              H / 2 +
+              '" text-anchor="middle" font-size="11" fill="#5a6478">Sem rodadas registradas ainda</text>'
             return
           }
           var lo = Infinity,
             hi = -Infinity
-          conc.concat(nosso).forEach(function (v) {
-            if (v == null || isNaN(v)) return
+          function ver(v) {
+            if (v == null) return
+            if (typeof v !== 'number') v = parseFloat(v)
+            if (!isFinite(v)) return
             if (v < lo) lo = v
             if (v > hi) hi = v
-          })
+          }
+          var z
+          for (z = 0; z < n; z++) {
+            ver(conc ? conc[z] : null)
+            ver(nosso ? nosso[z] : null)
+          }
+          ver(semente)
           if (lo === Infinity) {
-            svg.innerHTML = ''
+            svg.innerHTML =
+              '<text x="' +
+              W / 2 +
+              '" y="' +
+              H / 2 +
+              '" text-anchor="middle" font-size="11" fill="#5a6478">Sem valores para traçar ainda</text>'
             return
           }
           if (hi - lo < 1e-9) {
@@ -5258,12 +5292,6 @@
           var pad = (hi - lo) * 0.08
           hi += pad
           lo -= pad
-          var W = 480,
-            H = 232,
-            mL = 66,
-            mR = 10,
-            mT = 12,
-            mB = 36
           var pl = mL,
             pr = W - mR,
             pt = mT,
@@ -5272,7 +5300,11 @@
             return n === 1 ? (pl + pr) / 2 : pl + ((pr - pl) * i) / (n - 1)
           }
           function Y(v) {
-            return pb - ((pb - pt) * (v - lo)) / (hi - lo)
+            if (!isFinite(v)) return pt
+            var y = pb - ((pb - pt) * (v - lo)) / (hi - lo)
+            if (y < pt) y = pt
+            if (y > pb) y = pb
+            return y
           }
           var out = '',
             k
@@ -5341,7 +5373,12 @@
               (k + 1) +
               '</text>'
           }
-          function caminho(arr, cor) {
+          function temDado(arr) {
+            var i
+            for (i = 0; i < arr.length; i++) if (arr[i] != null && !isNaN(arr[i])) return true
+            return false
+          }
+          function caminho(arr, cor, rotuloCima) {
             var pontos = [],
               j
             for (j = 0; j < arr.length; j++) {
@@ -5355,14 +5392,49 @@
               '" fill="none" stroke="' +
               cor +
               '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'
+            var rPonto = n === 1 ? 4.5 : 2.4
+            var ultX = null,
+              ultY = null
             for (j = 0; j < arr.length; j++) {
-              if (arr[j] == null || isNaN(arr[j])) continue
-              s += '<circle cx="' + X(j) + '" cy="' + Y(arr[j]) + '" r="2.4" fill="' + cor + '"/>'
+              var v = arr[j]
+              if (v == null || isNaN(v)) continue
+              var px = X(j),
+                py = Y(v)
+              s += '<circle cx="' + px + '" cy="' + py + '" r="' + rPonto + '" fill="' + cor + '"/>'
+              /* valor do lance/desconto junto do ponto, quando não fica apertado */
+              if (n <= 12) {
+                var ty = rotuloCima ? py - 7 : py + 14
+                if (ty < pt + 8) ty = py + 14
+                if (ty > pb - 2) ty = py - 7
+                if (ultX == null || Math.abs(px - ultX) >= 34 || Math.abs(ty - ultY) >= 11) {
+                  s +=
+                    '<text x="' +
+                    px +
+                    '" y="' +
+                    ty +
+                    '" text-anchor="middle" font-size="8.5" font-weight="700" fill="' +
+                    cor +
+                    '">' +
+                    fmtY(v) +
+                    '</text>'
+                  ultX = px
+                  ultY = ty
+                }
+              }
             }
             return s
           }
-          out += caminho(nosso, '#e07b26')
-          out += caminho(conc, '#1860a8')
+          var temConc = temDado(conc || []),
+            temNosso = temDado(nosso || [])
+          out += caminho(nosso || [], '#e07b26', false)
+          out += caminho(conc || [], '#1860a8', true)
+          if (temConc && !temNosso)
+            out +=
+              '<text x="' +
+              (pl + pr) / 2 +
+              '" y="' +
+              (pt + 11) +
+              '" text-anchor="middle" font-size="9" fill="#5a6478">aguardando o primeiro lance válido da Planner</text>'
           out +=
             '<g font-size="10.5" font-weight="700">' +
             '<line x1="' +
@@ -5394,7 +5466,6 @@
             (H - 2.5) +
             '" fill="#1b2333">Planner</text>' +
             '</g>'
-          svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H)
           svg.innerHTML = out
         }
 
@@ -5456,16 +5527,22 @@
             if (r.nossoDescPct != null && !isNaN(r.nossoDescPct)) ultD = r.nossoDescPct
             nossoD.push(ultD)
           })
-          pdDesenharGrafico('grafLances', concV, nossoV, function (v) {
-            if (Math.abs(v) >= 1e6)
-              return (
-                (v / 1e6).toLocaleString('pt-BR', {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                }) + ' mi'
-              )
-            return Math.round(v).toLocaleString('pt-BR')
-          })
+          pdDesenharGrafico(
+            'grafLances',
+            concV,
+            nossoV,
+            function (v) {
+              if (Math.abs(v) >= 1e6)
+                return (
+                  (v / 1e6).toLocaleString('pt-BR', {
+                    minimumFractionDigits: 1,
+                    maximumFractionDigits: 1,
+                  }) + ' mi'
+                )
+              return Math.round(v).toLocaleString('pt-BR')
+            },
+            S.inicial > 0 ? S.inicial : null,
+          )
           pdDesenharGrafico('grafDescontos', concD, nossoD, function (v) {
             return (v * 100).toFixed(1).replace('.', ',') + '%'
           })
