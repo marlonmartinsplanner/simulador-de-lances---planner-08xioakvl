@@ -13088,6 +13088,9 @@
         ]
 
         function lerChecklist() {
+          // Estado vindo do registro salvo (S), que é o que sincroniza com
+          // sim_licitacoes; o localStorage fica só como cópia de segurança.
+          if (S.checklist && typeof S.checklist === 'object') return S.checklist
           try {
             var r = localStorage.getItem(CKC)
             return r ? JSON.parse(r) : {}
@@ -13096,9 +13099,11 @@
           }
         }
         function gravarChecklist(d) {
+          S.checklist = d
           try {
             localStorage.setItem(CKC, JSON.stringify(d))
           } catch (e) {}
+          save()
         }
 
         function renderChecklistAba() {
