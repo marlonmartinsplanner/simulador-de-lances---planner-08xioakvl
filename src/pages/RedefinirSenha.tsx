@@ -186,7 +186,7 @@ export default function RedefinirSenha() {
                   <CheckCircle2 className="h-7 w-7 text-[#1860a8]" />
                 </div>
                 <h1 className="text-[20px] font-extrabold tracking-tight text-[#0d3563]">
-                  Senha redefinida ✔
+                  ✓ Senha redefinida com sucesso
                 </h1>
                 <p className="mt-3 text-[13.5px] leading-relaxed text-[#4a6179]">
                   Sua nova senha já está valendo. Volte ao login e entre com ela.
