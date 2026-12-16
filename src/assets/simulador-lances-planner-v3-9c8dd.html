@@ -2074,7 +2074,7 @@
               <label for="pObjeto">Tipo de objeto</label>
               <select id="pObjeto">
                 <option value="Obras/Serviços de Engenharia">Obras/Serviços de Engenharia</option>
-                <option value="Outro">Outro (compra / serviço comum)</option>
+                <option value="Outros">Outros (compra / serviço comum)</option>
               </select>
               <div class="hint">Liga os alertas de 75% e 85%.</div>
             </div>
@@ -13799,6 +13799,12 @@
               c.querySelector('#janObjetoSel').value === 'Outros'
                 ? 'Outros'
                 : 'Obras/Serviços de Engenharia'
+            /* endurecimento: registros legados gravados com o valor antigo
+               "Outro" (sem s) são normalizados aqui, para a janela não
+               renderizar Engenharia e regravar por cima do que a equipe
+               configurou como não-engenharia */
+            if (p.objeto === 'Outro') p.objeto = 'Outros'
+            if (S.objeto === 'Outro') S.objeto = 'Outros'
             p.criterio = c.querySelector('#janCriterio').value || 'Menor preço'
             p.modo = c.querySelector('#janModo').value || 'Aberto'
             /* o motor usa ESTES valores na aba Disputa (cronômetros) */
@@ -13830,9 +13836,10 @@
 
           function etapaParametros(c) {
             var p = LIC.jan.parametros
-            /* licitações antigas não tinham tipo de objeto: vale o padrão do
-               motor (engenharia, S.objeto na inicialização) */
-            var ehEng = p.objeto !== 'Outros'
+            /* licitações antigas não tinham tipo de objeto (ou gravavam "Outro",
+               valor antigo do select da aba Parâmetros): vale o padrão do motor
+               (engenharia, S.objeto na inicialização) */
+            var ehEng = p.objeto !== 'Outros' && p.objeto !== 'Outro'
             var l75 = ehEng && p.orcamento > 0 ? p.orcamento * 0.75 : null
             var l85 = ehEng && p.orcamento > 0 ? p.orcamento * 0.85 : null
             c.innerHTML =
