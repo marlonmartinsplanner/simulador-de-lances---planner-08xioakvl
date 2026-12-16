@@ -7611,9 +7611,11 @@
               S.orcamento = parseFloat(p.orcamento)
             if (p.interv != null && !isNaN(parseFloat(p.interv))) S.interv = parseFloat(p.interv)
             if (p.piso != null && !isNaN(parseFloat(p.piso))) S.piso = parseFloat(p.piso)
+            if (p.extra != null && !isNaN(parseFloat(p.extra))) S.extra = parseFloat(p.extra)
             if (p.tipo) S.tipo = String(p.tipo)
             if (p.criterio) S.criterio = String(p.criterio)
             if (p.modo) S.modo = String(p.modo)
+            if (p.objeto) S.objeto = String(p.objeto)
           }
           if (estado.disputa && Array.isArray(estado.disputa.rodadas))
             S.rodadas = estado.disputa.rodadas.slice()
@@ -7673,10 +7675,12 @@
               inicial: S.inicial != null && !isNaN(S.inicial) ? S.inicial : 0,
               orcamento: S.orcamento != null && !isNaN(S.orcamento) ? S.orcamento : 0,
               interv: S.interv != null && !isNaN(S.interv) ? S.interv : 0,
+              extra: S.extra != null && !isNaN(S.extra) ? S.extra : 0,
               piso: S.piso != null && !isNaN(S.piso) ? S.piso : 0,
               tipo: S.tipo || '',
               criterio: S.criterio || '',
               modo: S.modo || '',
+              objeto: S.objeto || '',
             },
             disputa: {
               rodadas: (S.rodadas || []).slice(0, 200),
@@ -13431,10 +13435,12 @@
                       inicial: 0,
                       orcamento: 0,
                       interv: 0,
+                      extra: 0,
                       piso: 0,
-                      tipo: '',
-                      criterio: '',
-                      modo: '',
+                      tipo: 'R$',
+                      criterio: 'Menor preço',
+                      modo: 'Aberto',
+                      objeto: 'Obras/Serviços de Engenharia',
                     },
               etapa: 'checklist',
               salvoEm: (salvo && salvo.salvoEm) || '',
@@ -13772,7 +13778,10 @@
               : '✓ Edital lido — confira os campos antes de concluir.'
           }
 
-          /* ---- etapa PARAMETROS (valor licitado, orçamento, intervalo, piso) ---- */
+          /* ---- etapa PARAMETROS (todos os campos da aba Parâmetros da
+             planilha de referência: valor inicial, orçamento, intervalo +
+             tipo, redução adicional, piso, tipo de objeto, critério e modo —
+             além dos limites 75%/85% calculados e da calculadora de desconto) ---- */
           /* grava os PARÂMETROS da janela em S (motor/cronômetros) e no servidor */
           function gravarParamsJanela(c) {
             var p = LIC.jan.parametros
@@ -13783,12 +13792,25 @@
             p.inicial = le('#janInicial')
             p.orcamento = le('#janOrcamento')
             p.interv = le('#janInterv')
+            p.extra = le('#janExtra')
             p.piso = le('#janPiso')
+            p.tipo = c.querySelector('#janTipo').value === '%' ? '%' : 'R$'
+            p.objeto =
+              c.querySelector('#janObjetoSel').value === 'Outros'
+                ? 'Outros'
+                : 'Obras/Serviços de Engenharia'
+            p.criterio = c.querySelector('#janCriterio').value || 'Menor preço'
+            p.modo = c.querySelector('#janModo').value || 'Aberto'
             /* o motor usa ESTES valores na aba Disputa (cronômetros) */
             S.inicial = p.inicial
             S.orcamento = p.orcamento
             S.interv = p.interv
+            S.extra = p.extra
             S.piso = p.piso
+            S.tipo = p.tipo
+            S.objeto = p.objeto
+            S.criterio = p.criterio
+            S.modo = p.modo
             if (p.inicial > 0 && LIC.jan.editalDados && LIC.jan.editalDados.pisoPct != null)
               S.piso = p.piso || (p.inicial * LIC.jan.editalDados.pisoPct) / 100
             if (
@@ -13808,38 +13830,154 @@
 
           function etapaParametros(c) {
             var p = LIC.jan.parametros
+            /* licitações antigas não tinham tipo de objeto: vale o padrão do
+               motor (engenharia, S.objeto na inicialização) */
+            var ehEng = p.objeto !== 'Outros'
+            var l75 = ehEng && p.orcamento > 0 ? p.orcamento * 0.75 : null
+            var l85 = ehEng && p.orcamento > 0 ? p.orcamento * 0.85 : null
             c.innerHTML =
               '<h3>Parâmetros da disputa</h3>' +
               '<div class="grid g2" style="margin-top:8px">' +
-              '<div><label for="janInicial">Valor licitado (R$)</label>' +
+              '<div><label for="janInicial">Valor Licitado Inicial (R$)</label>' +
               '<input id="janInicial" class="money destaque" inputmode="decimal" value="' +
               escJ(p.inicial > 0 ? fmt(p.inicial) : '') +
               '"></div>' +
-              '<div><label for="janOrcamento">Orçamento estimado (R$)</label>' +
+              '<div><label for="janOrcamento">Orçamento estimado da Administração (R$)</label>' +
               '<input id="janOrcamento" class="money" inputmode="decimal" value="' +
               escJ(p.orcamento > 0 ? fmt(p.orcamento) : '') +
               '"></div>' +
-              '<div><label for="janInterv">Intervalo mínimo entre lances (R$)</label>' +
+              '<div><label for="janInterv">Intervalo mínimo do edital' +
+              (p.tipo === '%' ? ' (%)' : ' (R$)') +
+              '</label>' +
               '<input id="janInterv" class="money" inputmode="decimal" value="' +
-              escJ(p.interv > 0 ? fmt(p.interv) : '') +
+              escJ(
+                p.interv > 0
+                  ? p.tipo === '%'
+                    ? String(p.interv).replace('.', ',')
+                    : fmt(p.interv)
+                  : '',
+              ) +
               '"></div>' +
-              '<div><label for="janPiso">Piso interno (R$)</label>' +
+              '<div><label for="janTipo">Tipo do intervalo</label>' +
+              '<select id="janTipo">' +
+              '<option value="R$"' +
+              (p.tipo !== '%' ? ' selected' : '') +
+              '>R$</option>' +
+              '<option value="%"' +
+              (p.tipo === '%' ? ' selected' : '') +
+              '>%</option>' +
+              '</select></div>' +
+              '<div><label for="janExtra">Redução adicional estratégica (R$) — opcional</label>' +
+              '<input id="janExtra" class="money" inputmode="decimal" value="' +
+              escJ(p.extra > 0 ? fmt(p.extra) : '') +
+              '" placeholder="0,00"></div>' +
+              '<div><label for="janPiso">Preço mínimo interno (R$)</label>' +
               '<input id="janPiso" class="money" inputmode="decimal" value="' +
               escJ(p.piso > 0 ? fmt(p.piso) : '') +
               '"></div>' +
+              '<div><label for="janObjetoSel">Tipo de objeto</label>' +
+              '<select id="janObjetoSel">' +
+              '<option value="Obras/Serviços de Engenharia"' +
+              (ehEng ? ' selected' : '') +
+              '>Obras/Serviços de Engenharia</option>' +
+              '<option value="Outros"' +
+              (!ehEng ? ' selected' : '') +
+              '>Outros</option>' +
+              '</select></div>' +
+              '<div><label for="janCriterio">Critério de julgamento</label>' +
+              '<select id="janCriterio">' +
+              '<option value="Menor preço"' +
+              (p.criterio !== 'Menor preço' ? '' : ' selected') +
+              '>Menor preço</option>' +
+              '</select></div>' +
+              '<div><label for="janModo">Modo de disputa</label>' +
+              '<select id="janModo">' +
+              ['Aberto', 'Aberto e fechado', 'Fechado e aberto']
+                .map(function (m) {
+                  return (
+                    '<option value="' +
+                    escJ(m) +
+                    '"' +
+                    ((p.modo || 'Aberto') === m ? ' selected' : '') +
+                    '>' +
+                    escJ(m) +
+                    '</option>'
+                  )
+                })
+                .join('') +
+              '</select></div>' +
               '</div>' +
-              '<div class="hint" style="margin-top:8px">Sem intervalo não há cálculo; sem orçamento não há alerta de 75% e 85%.</div>' +
+              '<div id="janLimites">' +
+              (ehEng && p.orcamento > 0
+                ? '<div class="hint" style="margin-top:8px"><b>Limite legal 75% (art. 59, §4º):</b> ' +
+                  money(l75) +
+                  ' &nbsp;·&nbsp; <b>Limite garantia 85% (art. 59, §5º):</b> ' +
+                  money(l85) +
+                  '</div>'
+                : '') +
+              '</div>' +
+              '<div class="hint" style="margin-top:8px">' +
+              (ehEng
+                ? 'Sem intervalo não há cálculo; sem orçamento não há alerta de 75% e 85%.'
+                : 'Sem intervalo não há cálculo. Para objetos que não são Obras/Serviços de Engenharia, os alertas legais de 75% e 85% não se aplicam.') +
+              '</div>' +
+              /* calculadora de apoio: lance por desconto — não grava nada */
+              '<div class="chk-grupo" style="margin-top:12px"><h3>Calculadora de lance por desconto</h3>' +
+              '<div class="grid g2" style="margin-top:8px">' +
+              '<div><label for="janDesc">Desconto desejado (%)</label>' +
+              '<input id="janDesc" inputmode="decimal" placeholder="ex.: 12,5" autocomplete="off"></div>' +
+              '<div><label>Valor para inserir na Licitar Digital</label>' +
+              '<div id="janDescValor" class="destaque" style="font-weight:700;font-size:15px">—</div></div>' +
+              '<div><label>Redução total (R$)</label>' +
+              '<div id="janDescReducao" style="font-weight:700;font-size:15px">—</div></div>' +
+              '</div>' +
+              '<div class="hint">Calculadora de apoio: não grava nada e não interfere nos lances. Valor = inicial × (1 − desconto%).</div>' +
+              '</div>' +
               '<div class="row" style="margin-top:12px">' +
               '<button class="act ghost sm" id="janParVoltar">← Voltar ao EDITAL</button>' +
               '<button class="act" id="janParOk">Concluir PARÂMETROS → abrir a ABA DISPUTA</button></div>'
             c.querySelector('#janParVoltar').addEventListener('click', function () {
               mostrarEtapa('edital')
             })
-            ;['#janInicial', '#janOrcamento', '#janInterv', '#janPiso'].forEach(function (s) {
+            var atualizarCalc = function () {
+              var alvoV = c.querySelector('#janDescValor')
+              var alvoR = c.querySelector('#janDescReducao')
+              var base = parseInput((c.querySelector('#janInicial').value || '').trim())
+              var d = parseInput((c.querySelector('#janDesc').value || '').trim())
+              if (!(base > 0) || !(d > 0)) {
+                alvoV.textContent = base > 0 ? money(base) : '—'
+                alvoR.textContent = '—'
+                return
+              }
+              var valor = Math.round(base * (1 - d / 100) * 100) / 100
+              alvoV.textContent = money(valor)
+              alvoR.textContent = money(base - valor)
+            }
+            c.querySelector('#janDesc').addEventListener('input', atualizarCalc)
+            atualizarCalc()
+            ;[
+              '#janInicial',
+              '#janOrcamento',
+              '#janInterv',
+              '#janExtra',
+              '#janPiso',
+              '#janTipo',
+              '#janObjetoSel',
+              '#janCriterio',
+              '#janModo',
+            ].forEach(function (s) {
               c.querySelector(s).addEventListener('change', function () {
                 gravarParamsJanela(c)
+                /* re-render preserva o que foi digitado na calculadora */
+                var desc = c.querySelector('#janDesc').value
+                mostrarEtapa('parametros')
+                var novoDesc = LIC.janEl.querySelector('#janDesc')
+                if (novoDesc && desc) novoDesc.value = desc
+                LIC.janEl.querySelector('#janDesc').dispatchEvent(new Event('input'))
               })
             })
+            /* orçamento mudou: refaz os limites 75%/85% na hora (o change
+               já gravou em LIC.jan.parametros e re-renderizou a etapa) */
             c.querySelector('#janParOk').addEventListener('click', function () {
               gravarParamsJanela(c)
               render()
