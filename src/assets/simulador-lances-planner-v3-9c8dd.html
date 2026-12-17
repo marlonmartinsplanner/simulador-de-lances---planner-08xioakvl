@@ -2426,8 +2426,19 @@
           </div>
         </div>
 
+        <!-- v0.0.106 — HISTÓRICO DE SESSÕES DA DISPUTA: uma entrada por ciclo
+             do cronômetro da sessão (Iniciar → Pausar/Zerar), por licitação -->
+        <div class="card" id="histSessoesCard">
+          <h2><span class="n">3</span>Histórico de sessões</h2>
+          <p class="sub">
+            Cada ciclo do cronômetro da sessão vira um registro: começa em <b>Iniciar</b> e fecha em
+            <b>Pausar</b> ou <b>Zerar</b>. Fica salvo nesta licitação, para toda a equipe.
+          </p>
+          <div id="histSessoesLista"></div>
+        </div>
+
         <div class="card" id="painelDisputaCard">
-          <h2><span class="n">3</span>Painel de acompanhamento da disputa</h2>
+          <h2><span class="n">4</span>Painel de acompanhamento da disputa</h2>
           <p class="sub">
             Indicadores e gráficos no formato da planilha Excel, alimentados <b>apenas</b> pelas
             rodadas registradas acima — Concorrente em azul, Planner em laranja.
@@ -3840,6 +3851,11 @@
           escada: null, // {partida, limite, degraus, gerada} — programação salva no sistema
           cronoSessao: null, // v0.0.103 — cronômetro da sessão de disputa
           cronoSessaoLimite: null, // v0.0.104 — tempo limite (min) do alerta da sessão
+          /* v0.0.106 — HISTÓRICO DE SESSÕES DA DISPUTA, por licitação: uma
+             entrada por ciclo do cronômetro (Iniciar → Pausar/Zerar), com
+             duração calculada de inicio+acumulado (nunca gravada por segundo)
+             e nº de lances daquele ciclo */
+          sessoes: [],
         }
 
         function load() {
@@ -3961,8 +3977,11 @@
                zera para não herdar o desconto de outra licitação */
             if (snap.S.descontoDesejado == null) S.descontoDesejado = 0
             /* v0.0.104 — snapshots salvos por versões antigas não têm o tempo
-               limite do alerta da sessão: zera para não herdar de outra licitação */
+              limite do alerta da sessão: zera para não herdar de outra licitação */
             if (snap.S.cronoSessaoLimite === undefined) S.cronoSessaoLimite = null
+            /* v0.0.106 — histórico de sessões é POR LICITAÇÃO: snapshot sem o
+              campo não herda a lista de outra licitação */
+            if (!Array.isArray(snap.S.sessoes)) S.sessoes = []
             save()
           }
           try {
@@ -5199,6 +5218,7 @@
           )
             return
           S.rodadas = []
+          if (S.cronoSessao) S.cronoSessao.lancesInicio = 0
           render()
           save()
         })
@@ -7785,6 +7805,10 @@
             var clx = parseFloat(estado.cronoSessaoLimite)
             S.cronoSessaoLimite = !isNaN(clx) && clx > 0 ? clx : null
           }
+          /* v0.0.106 — histórico de sessões da disputa voltando do servidor;
+            registros antigos sem o campo não tocam no valor local */
+          if (estado.sessoes !== undefined)
+            S.sessoes = Array.isArray(estado.sessoes) ? estado.sessoes : []
           if (estado.disputa && Array.isArray(estado.disputa.rodadas))
             S.rodadas = estado.disputa.rodadas.slice()
           regAud('Início', 'Carregou estado compartilhado', 'etapa: ' + e)
@@ -7799,6 +7823,7 @@
           renderCompartilhado()
           /* o cronômetro da sessão volta a mostrar o tempo restaurado */
           cronoSessaoAgendar()
+          renderHistSessoes()
         }
         /* salva o estado completo da licitação ativa (checklist/edital/
            parâmetros/etapa/disputa) junto com o registro compartilhado */
@@ -7866,6 +7891,9 @@
               resumo: resumoRodadas(S.rodadas || []) || null,
               resultado: h.length && h[0] && h[0].licId === id ? h[0].resultado || '' : '',
             },
+            /* v0.0.106 — o histórico de sessões viaja junto do estado (o mesmo
+             mecanismo do cronômetro): persiste no servidor por licitação */
+            sessoes: (S.sessoes || []).slice(0, 100),
             salvoEm: new Date().toISOString(),
           }
         }
@@ -8204,6 +8232,8 @@
             elSt.style.color = 'var(--ok)'
           }
           renderHistSessao()
+          /* v0.0.106 — histórico de sessões da disputa segue a licitação ativa */
+          renderHistSessoes()
           renderHist()
           renderDash()
           setTimeout(function () {
@@ -14922,10 +14952,10 @@
           }
           bipe()
         }
-        function cronoSessaoMs() {
+        function cronoSessaoMs(ateTs) {
           var cs = S.cronoSessao
           if (!cs) return 0
-          if (cs.inicio) return (cs.acumulado || 0) + (Date.now() - cs.inicio)
+          if (cs.inicio) return (cs.acumulado || 0) + ((ateTs || Date.now()) - cs.inicio)
           return cs.acumulado || 0
         }
         function cronoSessaoFmt(ms) {
@@ -14988,24 +15018,35 @@
           if (!S.cronoSessao || typeof S.cronoSessao !== 'object')
             S.cronoSessao = { inicio: null, acumulado: 0, alertou: false }
           if (S.cronoSessao.inicio) {
-            /* Pausar: congela mantendo o total acumulado e silencia o alerta */
+            /* Pausar: v0.0.106 — FECHA a sessão corrente no histórico de
+               sessões e congela mantendo o total acumulado */
+            var fimTs = Date.now()
+            sessaoFechar(fimTs)
             cronoSessaoSilenciarAlerta()
-            S.cronoSessao.acumulado = cronoSessaoMs()
+            S.cronoSessao.acumulado = cronoSessaoMs(fimTs)
             S.cronoSessao.inicio = null
+            renderHistSessoes()
           } else {
             /* Iniciar/Retomar: retomar soma ao tempo anterior; prepara o áudio
                aqui — a interação do usuário é o que libera o AudioContext */
             cronoSessaoPrepararAudio()
             S.cronoSessao.inicio = Date.now()
+            /* v0.0.106 — nº de lances no início do ciclo: o histórico conta o
+               DELTA de rodadas fechadas nesta sessão, não o total */
+            S.cronoSessao.lancesInicio = S.rodadas ? S.rodadas.length : 0
           }
           cronoSessaoGravar()
           cronoSessaoAgendar()
         }
         function cronoSessaoZerar() {
+          /* v0.0.106 — Zerar fecha a sessão corrente no histórico (a duração é
+            a mesma contagem exibida) e reinicia o cronômetro; o histórico fica */
+          sessaoFechar(Date.now())
           cronoSessaoSilenciarAlerta()
           S.cronoSessao = { inicio: null, acumulado: 0, alertou: false }
           cronoSessaoGravar()
           cronoSessaoAgendar()
+          renderHistSessoes()
         }
         /* v0.0.104 — tempo limite (min) digitado: persiste junto do estado;
            mudá-lo reativa o alerta para o novo limite (alertou volta a false) */
@@ -15028,6 +15069,71 @@
             intervalos em aba oculta) e reagenda sem duplicar o timer */
           document.addEventListener('visibilitychange', cronoSessaoAgendar)
           cronoSessaoAgendar()
+        }
+        /* v0.0.106 — HISTÓRICO DE SESSÕES DA DISPUTA: fecha a sessão corrente
+           e a registra em S.sessoes quando o cronômetro PAUSA ou ZERA (nunca
+           a cada segundo). Zerar fecha e registra, não apaga o histórico. */
+        function sessaoFechar(fimTs) {
+          if (!S.cronoSessao || typeof S.cronoSessao !== 'object') return
+          var inicio = S.cronoSessao.inicio
+          var ms = cronoSessaoMs(fimTs || Date.now())
+          /* sessão de menos de 1s (pausar/zerar sem ter contado): não registra */
+          if (ms < 1000) return
+          /* nº de lances desta sessão: rodadas fechadas ENTRE Iniciar e agora */
+          var lances = (S.rodadas ? S.rodadas.length : 0) - (S.cronoSessao.lancesInicio || 0)
+          S.sessoes = Array.isArray(S.sessoes) ? S.sessoes : []
+          S.sessoes.push({
+            inicio: inicio,
+            fim: fimTs || Date.now(),
+            duracaoMs: Math.round(ms),
+            lances: lances > 0 ? lances : 0,
+            limiteAtingido: S.cronoSessaoLimite != null && ms >= S.cronoSessaoLimite * 60000,
+          })
+          if (S.sessoes.length > 200) S.sessoes = S.sessoes.slice(-200)
+        }
+        /* v0.0.106 — card "Histórico de sessões" da aba Disputa: lista as
+           sessões fechadas desta licitação, da mais recente para a mais antiga */
+        function renderHistSessoes() {
+          var el = $('histSessoesLista')
+          if (!el) return
+          var ss = Array.isArray(S.sessoes) ? S.sessoes : []
+          if (!ss.length) {
+            el.innerHTML = '<div class="alerta a-info">Nenhuma sessão registrada ainda.</div>'
+            return
+          }
+          el.innerHTML =
+            '<div style="overflow-x:auto"><table style="min-width:560px"><thead><tr>' +
+            '<th>Início</th><th class="num">Duração</th><th class="num">Lances</th><th>Tempo limite</th>' +
+            '</tr></thead><tbody>' +
+            ss
+              .slice()
+              .reverse()
+              .map(function (s) {
+                var d = new Date(s.inicio)
+                return (
+                  '<tr>' +
+                  '<td style="white-space:nowrap">' +
+                  (isNaN(d.getTime())
+                    ? '—'
+                    : d.toLocaleDateString('pt-BR') +
+                      ' ' +
+                      d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })) +
+                  '</td>' +
+                  '<td class="num" style="font-variant-numeric: tabular-nums">' +
+                  cronoSessaoFmt(s.duracaoMs || 0) +
+                  '</td>' +
+                  '<td class="num">' +
+                  (s.lances != null ? s.lances : '—') +
+                  '</td>' +
+                  '<td>' +
+                  (s.limiteAtingido
+                    ? '<span class="tag t-bad">⏰ Atingido</span>'
+                    : '<span class="tag t-neutro">—</span>') +
+                  '</td></tr>'
+                )
+              })
+              .join('') +
+            '</tbody></table></div>'
         }
 
         load()
