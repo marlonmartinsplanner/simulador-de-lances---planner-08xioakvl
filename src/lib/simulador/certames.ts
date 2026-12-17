@@ -249,19 +249,9 @@ export function iniciarCertames({
         void excluirCertame(texto(d.certame_id, 80))
         break
       // v0.0.112 — troca rápida INTERESSE ⇄ SÓ CADASTRO no card do certame.
-      case 'planner.certame.classificar': {
-        const id = texto(d.certame_id, 80)
-        const cls = classificacaoDe(d.classificacao)
-        if (!ID_VALIDO.test(id)) break
-        try {
-          const reg = await colec().getFirstListItem<RegistroCertame>(`cert_id="${id}"`)
-          await colec().update(reg.id, { classificacao: cls })
-        } catch {
-          // Já removido por outro usuário ou sem rede: a recarga recompõe a lista.
-        }
-        void listarCertames()
+      case 'planner.certame.classificar':
+        void classificarCertame(texto(d.certame_id, 80), classificacaoDe(d.classificacao))
         break
-      }
       case 'planner.certame.ler-edital':
         void lerEditalPorIa(ev)
         break
@@ -271,6 +261,19 @@ export function iniciarCertames({
         void lerEditalJanela(ev)
         break
     }
+  }
+
+  /** v0.0.112 — grava a classificação (INTERESSE/SO_CADASTRO) do certame e
+     devolve a lista atualizada. Falha silenciosa: a recarga recompõe a lista. */
+  async function classificarCertame(id: string, cls: string): Promise<void> {
+    if (!ID_VALIDO.test(id)) return
+    try {
+      const reg = await colec().getFirstListItem<RegistroCertame>(`cert_id="${id}"`)
+      await colec().update(reg.id, { classificacao: cls })
+    } catch {
+      // Já removido por outro usuário ou sem rede: a recarga recompõe a lista.
+    }
+    void listarCertames()
   }
 
   /** Mensagem honesta de falha de salvamento, em português, para o certAviso. */
