@@ -15172,7 +15172,17 @@
            no cabeçalho (flag ATA_AUTO lida por ataGerarHtml/ataAvisoAuto).
            Modal já aberta = o corpo é atualizado no lugar (nunca empilha).
            Somente leitura: nada além do que o fechamento da sessão já grava.
-           ===================================================================== */
+            v0.0.110 — ASSINATURAS + CÓDIGO DE VERIFICAÇÃO (não é ICP-Brasil):
+           bloco "Assinaturas" com até 3 assinantes (nome, CPF e cargo/função)
+           preenchidos em inputs DENTRO do modal — lembrados só na memória JS
+           da aba (ATA_ASSINANTES), nunca em S nem no servidor. Cada assinante
+           fica com sua linha para assinar à mão + dados abaixo; slot em branco
+           é omitido (0 preenchidos = 2 linhas padrão, como antes). Ainda no
+           rodapé: código de verificação SHA-256 (Web Crypto, https) do texto
+           do documento SEM hash e SEM os dados digitados dos assinantes — o
+           hash não muda enquanto o usuário digita, e é o MESMO na tela, na
+           impressão e no Word exportado.
+            ===================================================================== */
         var ATA_CSS =
           '.ata-tb{width:100%;border-collapse:collapse;margin:8px 0 4px;font-size:12px}' +
           '.ata-tb th,.ata-tb td{border:1px solid #d5dbe7;padding:6px 8px;text-align:left;vertical-align:top}' +
@@ -15184,8 +15194,19 @@
           '.ata-assin{text-align:center;font-size:12px;flex:1;max-width:280px}' +
           '.ata-assin .ata-linha{border-bottom:1px solid #1b2333;height:34px;margin-bottom:6px}' +
           '.ata-info-linha{font-size:11.5px;color:#5a6478;margin:6px 0}' +
-          '.ata-foot{margin-top:22px;padding-top:8px;border-top:1px solid #d5dbe7;font-size:9px;color:#5a6478}'
+          '.ata-foot{margin-top:22px;padding-top:8px;border-top:1px solid #d5dbe7;font-size:9px;color:#5a6478}' +
+          '.ata-hashcode{font-variant-numeric:tabular-nums;word-break:break-all;font-size:8.5px;color:#5a6478;margin-top:4px}' +
+          '.ata-hash-nota{font-size:8px;color:#8a92a6;margin-top:3px;font-style:italic}'
         var ATA_HTML_CORRENTE = ''
+
+        /* v0.0.110 — assinantes digitados no modal, SÓ na memória desta aba:
+           nunca vão para S, para o estado compartilhado nem para o servidor */
+        var ATA_ASSINANTES = [
+          { nome: '', cpf: '', cargo: '' },
+          { nome: '', cpf: '', cargo: '' },
+          { nome: '', cpf: '', cargo: '' },
+        ]
+        var ATA_HASH = ''
 
         function ataSec(t) {
           return '<div class="ata-sec">' + t + '</div>'
@@ -15205,6 +15226,96 @@
           return esc(String(t == null ? '' : t).replace(/<[^>]*>/g, ''))
         }
 
+        /* v0.0.110 — hash de integridade do CONTEÚDO da ata: tira as tags do
+          HTML, normaliza espaços e calcula SHA-256 (crypto.subtle; em file://
+          ou contexto inseguro devolve '' e o rodapé só avisa). O texto não
+          inclui o próprio hash nem os dados dos assinantes: o hash não muda
+          enquanto o usuário digita. */
+        function ataTextoHash() {
+          var div = document.createElement('div')
+          div.innerHTML = ATA_HTML_CORRENTE || ataGerarHtml()
+          return String(div.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+        }
+        function ataCalcularHash() {
+          var txt = ataTextoHash()
+          if (!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest)) {
+            ATA_HASH = ''
+            return Promise.resolve('')
+          }
+          var bytes = new TextEncoder().encode(txt)
+          return window.crypto.subtle
+            .digest('SHA-256', bytes)
+            .then(function (buf) {
+              var arr = new Uint8Array(buf)
+              var hex = ''
+              for (var i = 0; i < arr.length; i++) hex += ('0' + arr[i].toString(16)).slice(-2)
+              ATA_HASH = hex
+              return hex
+            })
+            .catch(function () {
+              ATA_HASH = ''
+              return ''
+            })
+        }
+        /* linha de assinatura para o documento (impressão/Word): linha +
+          nome/CPF/cargo abaixo, estilo formal; slot em branco = omitido.
+          Sem nenhum assinante: mantém as 2 linhas padrão (Pregoeiro/Planner). */
+        function ataAssinaturaLinhas() {
+          var preenchidos = []
+          ATA_ASSINANTES.forEach(function (a) {
+            if (a && String(a.nome || '').trim()) {
+              var linhas = [esc(String(a.nome).trim())]
+              var det = []
+              if (String(a.cpf || '').trim()) det.push('CPF: ' + esc(String(a.cpf).trim()))
+              if (String(a.cargo || '').trim()) det.push(esc(String(a.cargo).trim()))
+              if (det.length) linhas.push(det.join(' · '))
+              preenchidos.push(linhas)
+            }
+          })
+          if (!preenchidos.length) {
+            return (
+              '<div class="ata-assinaturas">' +
+              '<div class="ata-assin"><div class="ata-linha"></div>Pregoeiro(a)</div>' +
+              '<div class="ata-assin"><div class="ata-linha"></div>Representante da Planner Engenharia</div>' +
+              '</div>'
+            )
+          }
+          var cls = preenchidos.length >= 3 ? 'ata-assin' : 'ata-assin'
+          return (
+            '<div class="ata-assinaturas' +
+            (preenchidos.length >= 3 ? ' ata-assin-tres' : '') +
+            '">' +
+            preenchidos
+              .map(function (p) {
+                return (
+                  '<div class="' +
+                  cls +
+                  '"><div class="ata-linha"></div>' +
+                  p.join('<br>') +
+                  '</div>'
+                )
+              })
+              .join('') +
+            '</div>'
+          )
+        }
+        /* bloco do rodapé da ata: código de verificação + nota honesta */
+        function ataRodapeHash() {
+          var h =
+            '<div class="ata-foot">Documento gerado pelo Simulador de Lances da Construtora Planner Engenharia, ' +
+            'a partir dos dados registrados na sessão de disputa. O edital e a plataforma prevalecem.</div>' +
+            '<div class="ata-foot" style="margin-top:8px;padding-top:6px">'
+          h += 'Código de verificação: '
+          h += ATA_HASH
+            ? '<span class="ata-hashcode">' + ATA_HASH + '</span>'
+            : '<span class="ata-hashcode">indisponível neste navegador</span>'
+          h +=
+            '<div class="ata-hash-nota">Hash SHA-256 gerado no navegador para verificação de integridade; ' +
+            'não substitui assinatura digital ICP-Brasil.</div></div>'
+          return h
+        }
         function ataGerarHtml() {
           var eng = S.objeto !== 'Outros' && S.objeto !== 'Outro'
           var l75 = eng && S.orcamento > 0 ? S.orcamento * 0.75 : null
@@ -15373,13 +15484,13 @@
             '</tbody></table>'
 
           /* assinaturas + rodapé */
+          h += ataSec('Assinaturas')
           h +=
-            '<div class="ata-assinaturas">' +
-            '<div class="ata-assin"><div class="ata-linha"></div>Pregoeiro(a)</div>' +
-            '<div class="ata-assin"><div class="ata-linha"></div>Representante da Planner Engenharia</div>' +
-            '</div>' +
-            '<div class="ata-foot">Documento gerado pelo Simulador de Lances da Construtora Planner Engenharia, ' +
-            'a partir dos dados registrados na sessão de disputa. O edital e a plataforma prevalecem.</div>'
+            '<div class="ata-info-linha">Emissão: ' +
+            new Date().toLocaleString('pt-BR') +
+            '. Assinem abaixo; a data de emissão vale para todos os assinantes.</div>'
+          h += ataAssinaturaLinhas()
+          h += ataRodapeHash()
           return h
         }
 
