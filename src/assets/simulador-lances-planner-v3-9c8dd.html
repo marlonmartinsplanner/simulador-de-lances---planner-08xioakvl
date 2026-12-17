@@ -2259,6 +2259,7 @@
             <button class="act ghost" id="btnDesfazer">Desfazer última</button>
           </div>
 
+          <div id="limitesDisputa" style="margin-top: 12px"></div>
           <div id="cmpObra" style="margin-top: 12px"></div>
           <div id="avisoEntrada" style="margin-top: 10px"></div>
 
@@ -3781,6 +3782,7 @@
           objeto: 'Obras/Serviços de Engenharia',
           criterio: 'Menor preço',
           modo: 'Aberto',
+          descontoDesejado: 0,
           rodadas: [],
           extr: null,
           escada: null, // {partida, limite, degraus, gerada} — programação salva no sistema
@@ -3901,6 +3903,9 @@
             Object.keys(snap.S).forEach(function (k) {
               S[k] = snap.S[k]
             })
+            /* v0.0.102 — snapshots salvos por versões antigas não têm o campo:
+               zera para não herdar o desconto de outra licitação */
+            if (snap.S.descontoDesejado == null) S.descontoDesejado = 0
             save()
           }
           try {
@@ -4780,6 +4785,30 @@
             '</b> sobre o valor licitado inicial.</div>'
         }
 
+        /* v0.0.102 — referência dos limites junto ao campo de lance: preço
+           mínimo interno, limites legais de 75%/85% (engenharia com orçamento)
+           e o desconto desejado definido nos parâmetros */
+        function renderLimitesDisputa() {
+          var el = $('limitesDisputa')
+          if (!el) return
+          var partes = []
+          if (S.piso > 0) partes.push('<b>Preço mínimo interno:</b> ' + money(S.piso))
+          var ehEng = S.objeto !== 'Outros' && S.objeto !== 'Outro'
+          if (ehEng && S.orcamento > 0) {
+            partes.push('<b>Limite legal 75% (art. 59, §4º):</b> ' + money(S.orcamento * 0.75))
+            partes.push('<b>Limite garantia 85% (art. 59, §5º):</b> ' + money(S.orcamento * 0.85))
+          }
+          if (S.descontoDesejado > 0)
+            partes.push(
+              '<b>Desconto desejado (parâmetros):</b> ' +
+                S.descontoDesejado.toFixed(2).replace('.', ',') +
+                '%',
+            )
+          el.innerHTML = partes.length
+            ? '<div class="alerta a-info">' + partes.join(' &nbsp;·&nbsp; ') + '</div>'
+            : ''
+        }
+
         /* ---------- 3. DISPUTA ---------- */
         function pAtual() {
           return {
@@ -4889,6 +4918,56 @@
             return
           }
 
+          /* v0.0.102 — limites de preço dos parâmetros, conferidos ANTES de
+             registrar a rodada: abaixo do limite legal de 75% (engenharia com
+             orçamento) ou do preço mínimo interno o lance é BLOQUEADO com
+             aviso vermelho; entre 75% e 85% entra com aviso amarelo de faixa
+             de garantia (coerente com o Painel de Acompanhamento) */
+          var lim75 =
+            S.objeto !== 'Outros' && S.objeto !== 'Outro' && S.orcamento > 0
+              ? S.orcamento * 0.75
+              : null
+          var valObra = parseInput(($('inValorObra') && $('inValorObra').value) || '')
+          var valRef = valObra > 0 ? valObra : C
+          if (valObra > 0 && S.piso > 0 && valObra < S.piso) {
+            $('avisoEntrada').innerHTML =
+              '<div class="alerta a-bad"><b>LIMITE ATINGIDO — lance inexequível:</b> o valor da obra (' +
+              money(valObra) +
+              ') está abaixo do preço mínimo interno (' +
+              money(S.piso) +
+              '). Ajuste o valor ou reveja o piso nos Parâmetros.</div>'
+            return
+          }
+          if (lim75 != null && valRef < lim75) {
+            $('avisoEntrada').innerHTML =
+              '<div class="alerta a-bad"><b>LIMITE ATINGIDO — lance inexequível:</b> ' +
+              money(valRef) +
+              ' está abaixo do limite legal de 75% do orçamento (' +
+              money(lim75) +
+              ', art. 59, §4º). O lance não pode ser registrado.</div>'
+            return
+          }
+          if (S.piso > 0 && valRef < S.piso) {
+            $('avisoEntrada').innerHTML =
+              '<div class="alerta a-bad"><b>ABAIXO DO PREÇO MÍNIMO INTERNO:</b> ' +
+              money(valRef) +
+              ' é menor que ' +
+              money(S.piso) +
+              '. O lance não pode ser registrado.</div>'
+            return
+          }
+          var AVISO_GARANTIA = ''
+          if (lim75 != null && valRef < S.orcamento * 0.85 && valRef >= lim75) {
+            AVISO_GARANTIA =
+              '<div class="alerta a-warn"><b>FAIXA DE GARANTIA ADICIONAL (art. 59, §5º):</b> o valor ' +
+              money(valRef) +
+              ' está entre 75% (' +
+              money(lim75) +
+              ') e 85% (' +
+              money(S.orcamento * 0.85) +
+              ') do orçamento. Lance registrado — prevê concessão de garantia.</div>'
+          }
+
           // sem intervalo nao existe lance valido: nao registra rodada inutil
           if (!(S.interv > 0)) {
             $('avisoEntrada').innerHTML =
@@ -4921,7 +5000,10 @@
           r.valorObraProprio = obra > 0
           S.rodadas.push(r)
           $('inLance').value = ''
-          $('avisoEntrada').innerHTML = ''
+          /* v0.0.102 — o aviso amarelo da faixa de garantia sobrevive à limpeza
+             da área de avisos: o Painel marca GARANTIA na rodada e aqui o
+             usuário vê o motivo na hora (lance válido acima fica sem alerta) */
+          $('avisoEntrada').innerHTML = AVISO_GARANTIA
           if ($('inValorObra')) $('inValorObra').value = ''
           render()
           save()
@@ -5096,6 +5178,8 @@
 
         function renderDisputa() {
           disputaParticipantesUI()
+          renderLimitesDisputa()
+          if (typeof renderDezPct === 'function') renderDezPct(false)
           $('precisaParam').style.display = S.inicial ? 'none' : 'block'
           // salvaguarda: orcamento distante do inicial indica sessao antiga reaproveitada
           var av = $('avisoConfig')
@@ -7616,6 +7700,13 @@
             if (p.criterio) S.criterio = String(p.criterio)
             if (p.modo) S.modo = String(p.modo)
             if (p.objeto) S.objeto = String(p.objeto)
+            /* v0.0.102 — desconto desejado virou parâmetro da licitação */
+            if (
+              p.descontoDesejado != null &&
+              !isNaN(parseFloat(p.descontoDesejado)) &&
+              parseFloat(p.descontoDesejado) > 0
+            )
+              S.descontoDesejado = parseFloat(p.descontoDesejado)
           }
           if (estado.disputa && Array.isArray(estado.disputa.rodadas))
             S.rodadas = estado.disputa.rodadas.slice()
@@ -7677,6 +7768,8 @@
               interv: S.interv != null && !isNaN(S.interv) ? S.interv : 0,
               extra: S.extra != null && !isNaN(S.extra) ? S.extra : 0,
               piso: S.piso != null && !isNaN(S.piso) ? S.piso : 0,
+              descontoDesejado:
+                S.descontoDesejado != null && !isNaN(S.descontoDesejado) ? S.descontoDesejado : 0,
               tipo: S.tipo || '',
               criterio: S.criterio || '',
               modo: S.modo || '',
@@ -12586,6 +12679,7 @@
             objeto: 'Obras/Serviços de Engenharia',
             criterio: 'Menor preço',
             modo: 'Aberto',
+            descontoDesejado: 0,
             rodadas: [],
             extr: null,
           }
@@ -13440,6 +13534,7 @@
                       tipo: 'R$',
                       criterio: 'Menor preço',
                       modo: 'Aberto',
+                      descontoDesejado: 0,
                       objeto: 'Obras/Serviços de Engenharia',
                     },
               etapa: 'checklist',
@@ -13807,6 +13902,10 @@
             if (S.objeto === 'Outro') S.objeto = 'Outros'
             p.criterio = c.querySelector('#janCriterio').value || 'Menor preço'
             p.modo = c.querySelector('#janModo').value || 'Aberto'
+            /* v0.0.102 — desconto desejado: captura direto do campo na hora da
+               gravação (o usuário pode concluir sem passar pelo blur do campo) */
+            var dDesc = parseInput((c.querySelector('#janDesc').value || '').trim())
+            p.descontoDesejado = dDesc > 0 ? dDesc : 0
             /* o motor usa ESTES valores na aba Disputa (cronômetros) */
             S.inicial = p.inicial
             S.orcamento = p.orcamento
@@ -13817,6 +13916,10 @@
             S.objeto = p.objeto
             S.criterio = p.criterio
             S.modo = p.modo
+            /* v0.0.102 — o desconto desejado virou parâmetro da licitação:
+               grava em S e viaja no estado compartilhado (lerEstadoAtual),
+               voltando preenchido ao reabrir a janela/etapa */
+            S.descontoDesejado = p.descontoDesejado
             if (p.inicial > 0 && LIC.jan.editalDados && LIC.jan.editalDados.pisoPct != null)
               S.piso = p.piso || (p.inicial * LIC.jan.editalDados.pisoPct) / 100
             if (
@@ -13928,17 +14031,20 @@
                 ? 'Sem intervalo não há cálculo; sem orçamento não há alerta de 75% e 85%.'
                 : 'Sem intervalo não há cálculo. Para objetos que não são Obras/Serviços de Engenharia, os alertas legais de 75% e 85% não se aplicam.') +
               '</div>' +
-              /* calculadora de apoio: lance por desconto — não grava nada */
+              /* calculadora de apoio: o desconto desejado É parâmetro — grava em S
+                 e no estado compartilhado (v0.0.102) */
               '<div class="chk-grupo" style="margin-top:12px"><h3>Calculadora de lance por desconto</h3>' +
               '<div class="grid g2" style="margin-top:8px">' +
               '<div><label for="janDesc">Desconto desejado (%)</label>' +
-              '<input id="janDesc" inputmode="decimal" placeholder="ex.: 12,5" autocomplete="off"></div>' +
+              '<input id="janDesc" inputmode="decimal" placeholder="ex.: 12,5" autocomplete="off" value="' +
+              escJ(p.descontoDesejado > 0 ? String(p.descontoDesejado).replace('.', ',') : '') +
+              '"></div>' +
               '<div><label>Valor para inserir na Licitar Digital</label>' +
               '<div id="janDescValor" class="destaque" style="font-weight:700;font-size:15px">—</div></div>' +
               '<div><label>Redução total (R$)</label>' +
               '<div id="janDescReducao" style="font-weight:700;font-size:15px">—</div></div>' +
               '</div>' +
-              '<div class="hint">Calculadora de apoio: não grava nada e não interfere nos lances. Valor = inicial × (1 − desconto%).</div>' +
+              '<div class="hint">O desconto desejado (%) fica salvo na licitação e aparece na aba Disputa como referência do que foi definido nos parâmetros. Valor = inicial × (1 − desconto%).</div>' +
               '</div>' +
               '<div class="row" style="margin-top:12px">' +
               '<button class="act ghost sm" id="janParVoltar">← Voltar ao EDITAL</button>' +
@@ -13961,6 +14067,15 @@
               alvoR.textContent = money(base - valor)
             }
             c.querySelector('#janDesc').addEventListener('input', atualizarCalc)
+            /* v0.0.102 — o desconto digitado É parâmetro: grava em S e envia
+               ao servidor (mesmo mecanismo dos outros parâmetros) */
+            c.querySelector('#janDesc').addEventListener('change', function () {
+              var d = parseInput((c.querySelector('#janDesc').value || '').trim())
+              LIC.jan.parametros.descontoDesejado = d > 0 ? d : 0
+              S.descontoDesejado = LIC.jan.parametros.descontoDesejado
+              save()
+              sincronizarEstadoCompartilhado()
+            })
             atualizarCalc()
             ;[
               '#janInicial',
@@ -13974,6 +14089,10 @@
               '#janModo',
             ].forEach(function (s) {
               c.querySelector(s).addEventListener('change', function () {
+                /* captura o desconto digitado mesmo sem blur no campo dele */
+                var dTmp = parseInput((c.querySelector('#janDesc').value || '').trim())
+                p.descontoDesejado = dTmp > 0 ? dTmp : 0
+                S.descontoDesejado = p.descontoDesejado
                 gravarParamsJanela(c)
                 /* re-render preserva o que foi digitado na calculadora */
                 var desc = c.querySelector('#janDesc').value
@@ -13986,6 +14105,10 @@
             /* orçamento mudou: refaz os limites 75%/85% na hora (o change
                já gravou em LIC.jan.parametros e re-renderizou a etapa) */
             c.querySelector('#janParOk').addEventListener('click', function () {
+              /* captura o desconto digitado mesmo sem blur no campo dele */
+              var dTmp = parseInput((c.querySelector('#janDesc').value || '').trim())
+              p.descontoDesejado = dTmp > 0 ? dTmp : 0
+              S.descontoDesejado = p.descontoDesejado
               gravarParamsJanela(c)
               render()
               EST_ETAPAS[LIC.id] = 'disputa'
