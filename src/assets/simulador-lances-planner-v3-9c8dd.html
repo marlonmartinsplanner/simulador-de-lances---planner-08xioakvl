@@ -3281,7 +3281,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.109 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.110 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -15172,8 +15172,16 @@
            no cabeçalho (flag ATA_AUTO lida por ataGerarHtml/ataAvisoAuto).
            Modal já aberta = o corpo é atualizado no lugar (nunca empilha).
            Somente leitura: nada além do que o fechamento da sessão já grava.
-            v0.0.110 — ASSINATURAS + CÓDIGO DE VERIFICAÇÃO (não é ICP-Brasil):
-           bloco "Assinaturas" com até 3 assinantes (nome, CPF e cargo/função)
+            v0.0.110 — ASSINATURAS + CÓDIGO DE VERIFICAÇÃO (não é ICP-Brasil),
+           COMPLETADA: painel no topo do modal com 3 assinantes (nome, CPF
+           mascarado ao digitar como 000.000.000-00, e cargo/função) — o bloco
+           "Assinaturas" no fim do documento se re-renderiza em tempo real;
+           data da assinatura = data de emissão da ata.
+           Escopo do hash: SHA-256 do texto das seções 1 a 5 — EXCLUI o bloco
+           de assinaturas e o próprio rodapé de verificação (removidos por
+           ataTextoHash antes do cálculo), então o código não muda enquanto
+           o usuário digita os assinantes.
+           Antes: bloco "Assinaturas" com até 3 assinantes (nome, CPF e cargo/função)
            preenchidos em inputs DENTRO do modal — lembrados só na memória JS
            da aba (ATA_ASSINANTES), nunca em S nem no servidor. Cada assinante
            fica com sua linha para assinar à mão + dados abaixo; slot em branco
@@ -15196,7 +15204,18 @@
           '.ata-info-linha{font-size:11.5px;color:#5a6478;margin:6px 0}' +
           '.ata-foot{margin-top:22px;padding-top:8px;border-top:1px solid #d5dbe7;font-size:9px;color:#5a6478}' +
           '.ata-hashcode{font-variant-numeric:tabular-nums;word-break:break-all;font-size:8.5px;color:#5a6478;margin-top:4px}' +
-          '.ata-hash-nota{font-size:8px;color:#8a92a6;margin-top:3px;font-style:italic}'
+          '.ata-hash-nota{font-size:8px;color:#8a92a6;margin-top:3px;font-style:italic}' +
+          '.ata-nome-ass{font-weight:700;color:#1b2333}' +
+          '.ata-det-ass{font-size:10.5px;color:#5a6478;margin-top:2px}' +
+          '.ata-data-ass{font-size:10.5px;color:#5a6478;margin-top:2px}' +
+          '.ata-assin-tres .ata-assin{max-width:31%}' +
+          /* painel de entrada dos assinantes — existe SÓ no modal; nunca entra
+             em ATA_HTML_CORRENTE, então impressão e Word jamais o levam */
+          '.ata-assin-form{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:10px 14px;margin:6px 0 12px;padding:12px 14px;border:1px solid #d5dbe7;border-radius:9px;background:#f6f9fd}' +
+          '.ata-assin-form label{display:block;font-size:10.5px;color:#5a6478;margin:0 0 3px}' +
+          '.ata-assin-form input{padding:6px 8px;font-size:13px}' +
+          '.ata-assin-form .ata-af-cargo{margin-top:6px}' +
+          '@media (max-width:720px){.ata-assin-form{grid-template-columns:1fr}}'
         var ATA_HTML_CORRENTE = ''
 
         /* v0.0.110 — assinantes digitados no modal, SÓ na memória desta aba:
@@ -15207,6 +15226,66 @@
           { nome: '', cpf: '', cargo: '' },
         ]
         var ATA_HASH = ''
+        var ATA_HASH_FALHOU = false
+        /* emissão "congelada" por documento: cabeçalho, linha de emissão e data
+           das assinaturas compartilham o MESMO instante (não dança ao digitar) */
+        var ATA_EMISSAO = new Date()
+
+        /* v0.0.110 — máscara do CPF: digita-se só números, sai 000.000.000-00 */
+        function ataCpfMascara(v) {
+          var d = String(v || '')
+            .replace(/\D/g, '')
+            .slice(0, 11)
+          if (d.length > 9)
+            return d.slice(0, 3) + '.' + d.slice(3, 6) + '.' + d.slice(6, 9) + '-' + d.slice(9)
+          if (d.length > 6) return d.slice(0, 3) + '.' + d.slice(3, 6) + '.' + d.slice(6)
+          if (d.length > 3) return d.slice(0, 3) + '.' + d.slice(3)
+          return d
+        }
+        /* painel de entrada dos 3 assinantes (html do modal) */
+        function ataAssinFormHtml() {
+          var f = ''
+          ATA_ASSINANTES.forEach(function (a, i) {
+            var n = i + 1
+            f +=
+              '<div>' +
+              '<label for="ataAssNome' +
+              n +
+              '">Assinante ' +
+              n +
+              ' — nome</label>' +
+              '<input id="ataAssNome' +
+              n +
+              '" autocomplete="off" placeholder="Nome completo" value="' +
+              esc(String(a.nome || '')) +
+              '">' +
+              '<label for="ataAssCpf' +
+              n +
+              '" style="margin-top:6px">CPF</label>' +
+              '<input id="ataAssCpf' +
+              n +
+              '" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" value="' +
+              esc(String(a.cpf || '')) +
+              '">' +
+              '<label for="ataAssCargo' +
+              n +
+              '" class="ata-af-cargo">Cargo / função</label>' +
+              '<input id="ataAssCargo' +
+              n +
+              '" autocomplete="off" placeholder="ex.: Pregoeiro(a)" value="' +
+              esc(String(a.cargo || '')) +
+              '">' +
+              '</div>'
+          })
+          return f
+        }
+        /* digitar nos campos re-renderiza o corpo da ata sem fechar o modal;
+           o hash NÃO é recalculado aqui — ele não cobre os assinantes */
+        function ataReagir() {
+          ATA_HTML_CORRENTE = ataGerarHtml()
+          var corpo = $('janAtaCorpo')
+          if (corpo) corpo.innerHTML = ATA_HTML_CORRENTE
+        }
 
         function ataSec(t) {
           return '<div class="ata-sec">' + t + '</div>'
@@ -15234,6 +15313,10 @@
         function ataTextoHash() {
           var div = document.createElement('div')
           div.innerHTML = ATA_HTML_CORRENTE || ataGerarHtml()
+          /* o hash cobre o CONTEÚDO (seções 1 a 5): tira o bloco de assinaturas
+             e o próprio rodapé de verificação antes de extrair o texto */
+          var fora = div.querySelectorAll('.ata-bloco-assinaturas, .ata-foot-hash')
+          for (var i = 0; i < fora.length; i++) fora[i].parentNode.removeChild(fora[i])
           return String(div.textContent || '')
             .replace(/\s+/g, ' ')
             .trim()
@@ -15242,6 +15325,7 @@
           var txt = ataTextoHash()
           if (!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest)) {
             ATA_HASH = ''
+            ATA_HASH_FALHOU = true
             return Promise.resolve('')
           }
           var bytes = new TextEncoder().encode(txt)
@@ -15256,6 +15340,7 @@
             })
             .catch(function () {
               ATA_HASH = ''
+              ATA_HASH_FALHOU = true
               return ''
             })
         }
@@ -15263,15 +15348,18 @@
           nome/CPF/cargo abaixo, estilo formal; slot em branco = omitido.
           Sem nenhum assinante: mantém as 2 linhas padrão (Pregoeiro/Planner). */
         function ataAssinaturaLinhas() {
+          var data = ATA_EMISSAO.toLocaleDateString('pt-BR')
           var preenchidos = []
           ATA_ASSINANTES.forEach(function (a) {
             if (a && String(a.nome || '').trim()) {
-              var linhas = [esc(String(a.nome).trim())]
               var det = []
               if (String(a.cpf || '').trim()) det.push('CPF: ' + esc(String(a.cpf).trim()))
               if (String(a.cargo || '').trim()) det.push(esc(String(a.cargo).trim()))
-              if (det.length) linhas.push(det.join(' · '))
-              preenchidos.push(linhas)
+              preenchidos.push({
+                nome: esc(String(a.nome).trim()),
+                det: det.length ? '<div class="ata-det-ass">' + det.join(' · ') + '</div>' : '',
+                data: data,
+              })
             }
           })
           if (!preenchidos.length) {
@@ -15282,7 +15370,6 @@
               '</div>'
             )
           }
-          var cls = preenchidos.length >= 3 ? 'ata-assin' : 'ata-assin'
           return (
             '<div class="ata-assinaturas' +
             (preenchidos.length >= 3 ? ' ata-assin-tres' : '') +
@@ -15290,10 +15377,14 @@
             preenchidos
               .map(function (p) {
                 return (
-                  '<div class="' +
-                  cls +
-                  '"><div class="ata-linha"></div>' +
-                  p.join('<br>') +
+                  '<div class="ata-assin"><div class="ata-linha"></div>' +
+                  '<div class="ata-nome-ass">' +
+                  p.nome +
+                  '</div>' +
+                  p.det +
+                  '<div class="ata-data-ass">' +
+                  p.data +
+                  '</div>' +
                   '</div>'
                 )
               })
@@ -15308,12 +15399,13 @@
             'a partir dos dados registrados na sessão de disputa. O edital e a plataforma prevalecem.</div>' +
             '<div class="ata-foot" style="margin-top:8px;padding-top:6px">'
           h += 'Código de verificação: '
-          h += ATA_HASH
-            ? '<span class="ata-hashcode">' + ATA_HASH + '</span>'
-            : '<span class="ata-hashcode">indisponível neste navegador</span>'
+          if (ATA_HASH) h += '<span class="ata-hashcode">' + ATA_HASH + '</span>'
+          else if (ATA_HASH_FALHOU)
+            h += '<span class="ata-hashcode">indisponível neste navegador</span>'
+          else h += '<span class="ata-hashcode">calculando…</span>'
           h +=
-            '<div class="ata-hash-nota">Hash SHA-256 gerado no navegador para verificação de integridade; ' +
-            'não substitui assinatura digital ICP-Brasil.</div></div>'
+            '<div class="ata-hash-nota">Hash SHA-256 do conteúdo da ata (seções 1 a 5), gerado no navegador para ' +
+            'verificação de integridade; não inclui os assinantes e não substitui assinatura digital ICP-Brasil.</div></div>'
           return h
         }
         function ataGerarHtml() {
@@ -15333,7 +15425,7 @@
             '<div style="font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#a80018">Construtora Planner Engenharia</div>' +
             '<div style="font-size:20px;font-weight:800;color:#1860a8;margin-top:3px">Ata da sessão de disputa</div>' +
             '<div style="font-size:10.5px;color:#5a6478;margin-top:4px">Emitida em ' +
-            new Date().toLocaleString('pt-BR') +
+            ATA_EMISSAO.toLocaleString('pt-BR') +
             '</div></div>' +
             ataAvisoAuto()
           h += ataSec('1. Identificação da licitação')
@@ -15483,14 +15575,16 @@
             ) +
             '</tbody></table>'
 
-          /* assinaturas + rodapé */
-          h += ataSec('Assinaturas')
+          /* assinaturas + rodapé — embrulhados em blocos marcados, que
+             ataTextoHash remove antes de calcular o hash de verificação */
+          h += '<div class="ata-bloco-assinaturas">' + ataSec('Assinaturas')
           h +=
             '<div class="ata-info-linha">Emissão: ' +
-            new Date().toLocaleString('pt-BR') +
-            '. Assinem abaixo; a data de emissão vale para todos os assinantes.</div>'
+            ATA_EMISSAO.toLocaleString('pt-BR') +
+            '. Assinem abaixo; a data da assinatura é a data de emissão da ata.</div>'
           h += ataAssinaturaLinhas()
-          h += ataRodapeHash()
+          h += '</div>'
+          h += '<div class="ata-foot-hash">' + ataRodapeHash() + '</div>'
           return h
         }
 
@@ -15511,6 +15605,7 @@
         function ataAbrir() {
           var antiga = $('janAta')
           if (antiga) antiga.parentNode.removeChild(antiga)
+          ATA_EMISSAO = new Date()
           ATA_HTML_CORRENTE = ataGerarHtml()
           var j = document.createElement('div')
           j.id = 'janAta'
@@ -15523,6 +15618,13 @@
             '<div class="jan-topo"><div><b>Ata da sessão de disputa</b><br>' +
             '<small style="color:var(--txt2)">Somente leitura — gerada a partir do estado atual da licitação</small></div>' +
             '<button class="act ghost sm" id="janAtaFechar" aria-label="Fechar ata">Fechar ✕</button></div>' +
+            '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif">' +
+            '<div style="font-size:12px;font-weight:700;color:#1860a8;text-transform:uppercase;letter-spacing:.5px;margin:2px 0 6px">Assinantes da ata ' +
+            '<span style="font-weight:400;text-transform:none;letter-spacing:0;color:#8a92a6">— preencha quem assina; o bloco no fim do documento se atualiza em tempo real</span></div>' +
+            '<div class="ata-assin-form">' +
+            ataAssinFormHtml() +
+            '</div>' +
+            '</div>' +
             '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif">' +
             '<div id="janAtaCorpo">' +
             ATA_HTML_CORRENTE +
@@ -15546,6 +15648,32 @@
           $('janAtaFechar').addEventListener('click', ataFechar)
           $('btnAtaWord').addEventListener('click', ataExportarWord)
           $('btnAtaImprimir').addEventListener('click', ataImprimir)
+          /* v0.0.110 — campos dos assinantes: lembram na sessão (ATA_ASSINANTES)
+             e re-renderizam o corpo em tempo real; CPF sai mascarado */
+          for (var nAss = 1; nAss <= 3; nAss++) {
+            ;(function (i) {
+              var eN = $('ataAssNome' + i),
+                eC = $('ataAssCpf' + i),
+                eG = $('ataAssCargo' + i)
+              if (eN)
+                eN.addEventListener('input', function () {
+                  ATA_ASSINANTES[i - 1].nome = eN.value
+                  ataReagir()
+                })
+              if (eC)
+                eC.addEventListener('input', function () {
+                  eC.value = ataCpfMascara(eC.value)
+                  ATA_ASSINANTES[i - 1].cpf = eC.value
+                  ataReagir()
+                })
+              if (eG)
+                eG.addEventListener('input', function () {
+                  ATA_ASSINANTES[i - 1].cargo = eG.value
+                  ataReagir()
+                })
+            })(nAss)
+          }
+          ataRecalcularHash()
           j.addEventListener('click', function (ev) {
             if (ev.target === j) ataFechar()
           })
@@ -15562,6 +15690,7 @@
         function ataFimSessao() {
           var ja = $('janAta')
           if (ja) {
+            ATA_EMISSAO = new Date()
             ATA_AUTO = true
             try {
               ATA_HTML_CORRENTE = ataGerarHtml()
@@ -15570,6 +15699,7 @@
             }
             var corpo = $('janAtaCorpo')
             if (corpo) corpo.innerHTML = ATA_HTML_CORRENTE
+            ataRecalcularHash()
             return
           }
           ATA_AUTO = true
@@ -15578,6 +15708,18 @@
           } finally {
             ATA_AUTO = false
           }
+        }
+
+        /* v0.0.110 — calcula o hash do documento corrente e re-pinta o corpo
+           quando ele chega (Web Crypto é async); modal fechada = só guarda */
+        function ataRecalcularHash() {
+          return ataCalcularHash().then(function () {
+            if (!$('janAta')) return ATA_HASH
+            ATA_HTML_CORRENTE = ataGerarHtml()
+            var corpo = $('janAtaCorpo')
+            if (corpo) corpo.innerHTML = ATA_HTML_CORRENTE
+            return ATA_HASH
+          })
         }
 
         /* imprime só o documento da ata (iframe oculto — não depende de pop-up
