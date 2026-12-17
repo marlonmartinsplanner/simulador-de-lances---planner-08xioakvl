@@ -7671,7 +7671,8 @@
             ((parseFloat(pp.inicial) || 0) > 0 ||
               (parseFloat(pp.orcamento) || 0) > 0 ||
               (parseFloat(pp.piso) || 0) > 0 ||
-              (parseFloat(pp.interv) || 0) > 0)
+              (parseFloat(pp.interv) || 0) > 0 ||
+              (parseFloat(pp.descontoDesejado) || 0) > 0)
           )
             vazio = false
           if (vazio) {
@@ -7700,13 +7701,11 @@
             if (p.criterio) S.criterio = String(p.criterio)
             if (p.modo) S.modo = String(p.modo)
             if (p.objeto) S.objeto = String(p.objeto)
-            /* v0.0.102 — desconto desejado virou parâmetro da licitação */
-            if (
-              p.descontoDesejado != null &&
-              !isNaN(parseFloat(p.descontoDesejado)) &&
-              parseFloat(p.descontoDesejado) > 0
-            )
-              S.descontoDesejado = parseFloat(p.descontoDesejado)
+            /* v0.0.102 — desconto desejado virou parâmetro da licitação
+               (aplica também 0: limpar o campo no servidor não ressuscita
+               o valor antigo nem na aba Disputa) */
+            if (p.descontoDesejado != null && !isNaN(parseFloat(p.descontoDesejado)))
+              S.descontoDesejado = parseFloat(p.descontoDesejado) || 0
           }
           if (estado.disputa && Array.isArray(estado.disputa.rodadas))
             S.rodadas = estado.disputa.rodadas.slice()
