@@ -3281,7 +3281,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.107 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.108 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -15145,12 +15145,16 @@
         }
 
         /* =====================================================================
-           v0.0.107 — ATA DA SESSÃO DE DISPUTA (recurso novo, somente leitura)
+           v0.0.108 — ATA DA SESSÃO DE DISPUTA (recurso novo, somente leitura)
            Documento formal gerado no navegador a partir do estado JÁ registrado
            da licitação ativa (S, S.rodadas, S.sessoes): nada é alterado nem
            gravado. Abre numa janela modal (.jan) com "Imprimir / Salvar PDF";
            a impressão sai por iframe oculto — o mesmo mecanismo do relatório
            de indicadores — com layout limpo, sem botões nem fundo do app.
+           v0.0.108 acrescenta "⬇ Exportar Word": o MESMO HTML da ata
+           (ataGerarHtml) é embrulhado num documento Word HTML (.doc, mhtml
+           de Word com cabeçalho de office) e baixado como Blob — 100% no
+           navegador, sem biblioteca, sem CDN, sem rede; nada é gravado.
            ===================================================================== */
         var ATA_CSS =
           '.ata-tb{width:100%;border-collapse:collapse;margin:8px 0 4px;font-size:12px}' +
@@ -15379,7 +15383,8 @@
             '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif">' +
             ATA_HTML_CORRENTE +
             '</div>' +
-            '<div class="row" style="margin-top:14px;justify-content:flex-end">' +
+            '<div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px">' +
+            '<button class="act" id="btnAtaWord">⬇ Exportar Word</button>' +
             '<button class="act" id="btnAtaImprimir">🖨 Imprimir / Salvar PDF</button>' +
             '</div></div>'
           document.body.appendChild(j)
@@ -15394,6 +15399,7 @@
             if (e.key === 'Escape') ataFechar()
           }
           $('janAtaFechar').addEventListener('click', ataFechar)
+          $('btnAtaWord').addEventListener('click', ataExportarWord)
           $('btnAtaImprimir').addEventListener('click', ataImprimir)
           j.addEventListener('click', function (ev) {
             if (ev.target === j) ataFechar()
@@ -15433,6 +15439,73 @@
               alert('Não foi possível abrir a impressão: ' + e.message)
             }
           }, 350)
+        }
+
+        /* ---- Exportar para Word (.doc) ---------------------------------
+           Mesmo HTML da ata, embrulhado em Word HTML: namespaces de office,
+           ProgId Word.Document e charset utf-8 — os acentos saem corretos.
+           Só leitura: nada é gravado, nenhum estado é tocado. */
+        function ataWordDocumento(htmlAta) {
+          return (
+            '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+            'xmlns:w="urn:schemas-microsoft-com:office:word" ' +
+            'xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8">' +
+            '<meta name="ProgId" content="Word.Document">' +
+            '<meta name="Generator" content="Simulador de Lances — Planner">' +
+            '<title>Ata da sessão de disputa — Planner</title>' +
+            '<!--[if gte mso 9]><xml><w:WordDocument>' +
+            '<w:View>Print</w:View><w:Zoom>100</w:Zoom>' +
+            '</w:WordDocument></xml><![endif]-->' +
+            '<style>body{font-family:Calibri,Arial,sans-serif;color:#1b2333;' +
+            'margin:2cm;font-size:11pt;line-height:1.45}' +
+            '@page WordSection1{size:21cm 29.7cm;margin:2cm}' +
+            'div.WordSection1{page:WordSection1}' +
+            ATA_CSS +
+            '</style></head><body><div class="WordSection1">' +
+            htmlAta +
+            '</div></body></html>'
+          )
+        }
+
+        /* arquivo: ata-licitacao-<numero>-<AAAA-MM-DD>.doc; o número vem da
+           identificação da licitação (certame ou nome), higienizado */
+        function ataWordNomeArquivo() {
+          var base = S.certame || nomeLicitacaoAtiva() || 'sessao-disputa'
+          var num = String(base)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^A-Za-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .toLowerCase()
+          var hj = new Date()
+          var dma =
+            hj.getFullYear() +
+            '-' +
+            String(hj.getMonth() + 1).padStart(2, '0') +
+            '-' +
+            String(hj.getDate()).padStart(2, '0')
+          return 'ata-licitacao-' + (num || 'sessao-disputa') + '-' + dma + '.doc'
+        }
+
+        function ataExportarWord() {
+          try {
+            var html = ataWordDocumento(ATA_HTML_CORRENTE || ataGerarHtml())
+            var blob = new Blob(['\ufeff' + html], {
+              type: 'application/msword;charset=utf-8',
+            })
+            var url = URL.createObjectURL(blob)
+            var a = document.createElement('a')
+            a.href = url
+            a.download = ataWordNomeArquivo()
+            document.body.appendChild(a)
+            a.click()
+            document.body.removeChild(a)
+            setTimeout(function () {
+              URL.revokeObjectURL(url)
+            }, 2000)
+          } catch (e) {
+            alert('Não foi possível exportar para Word: ' + e.message)
+          }
         }
 
         ;(function () {
