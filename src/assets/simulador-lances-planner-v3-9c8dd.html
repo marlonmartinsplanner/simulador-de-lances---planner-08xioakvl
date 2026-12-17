@@ -508,6 +508,20 @@
         background: #e9edf4;
         color: var(--txt2);
       }
+      /* v0.0.112 — a etiqueta da classificação no card do certame é um botão:
+         troca INTERESSE ⇄ SÓ CADASTRO e grava no servidor. Foco visível. */
+      button.tag {
+        cursor: pointer;
+        font-family: inherit;
+        border: none;
+      }
+      button.tag:focus-visible {
+        outline: 2px solid var(--azul);
+        outline-offset: 2px;
+      }
+      button.tag:hover {
+        filter: brightness(0.95);
+      }
       .kpi {
         background: #fff;
         border: 1px solid var(--borda);
@@ -1590,8 +1604,12 @@
     </header>
 
     <div class="bar" id="bar">
-      <button data-p="certames" class="on">Certames</button>
-      <button data-p="inicio">1 · Início</button>
+      <!-- v0.0.112 — Manual vira aba própria ANTES do certame; o certame
+           passa a se chamar "1 . Certame" e o Início fica sem número,
+           como entrada do aplicativo. -->
+      <button data-p="inicio">Início</button>
+      <button data-p="manual" id="tabManual">Manual</button>
+      <button data-p="certames">1 . Certame</button>
       <button data-p="disputa">2. Disputa</button>
       <button data-p="painel">2 · Painel</button>
       <button data-p="hist">3 · Histórico</button>
@@ -1690,19 +1708,10 @@
         </div>
       </section>
 
-      <!-- ===================== 2. INÍCIO ===================== -->
-      <section class="panel" id="p-inicio">
-        <div class="ini-hero">
-          <div class="pill">Construtora Planner Engenharia</div>
-          <h2>Simulador de Lances — disputa de licitação</h2>
-          <p>
-            Este aplicativo calcula <b>quanto ofertar</b> a cada lance do concorrente, respeitando o
-            intervalo mínimo do edital e o seu piso interno, e avisa quando o valor entra na faixa
-            de inexequibilidade (75%) ou exige garantia adicional (85%). Ele não decide por você:
-            mostra o número, a folga e o alerta legal para a decisão ser tomada na hora da sessão.
-          </p>
-        </div>
-
+      <!-- ===================== 2. MANUAL (v0.0.112: antes do certame) =====================
+           Aba nova com os dois blocos didáticos que saíram do Início:
+           "Como funciona a disputa aberta" e "Manual de uso, em ordem". -->
+      <section class="panel" id="p-manual">
         <div class="card">
           <h2><span class="n">1</span>Como funciona a disputa aberta</h2>
           <p class="sub">
@@ -1800,9 +1809,23 @@
             restante (indicadores, relatórios) sai sozinho do histórico.
           </div>
         </div>
+      </section>
+
+      <!-- ===================== 1. INÍCIO — Situação da sua base + licitações ===================== -->
+      <section class="panel on" id="p-inicio">
+        <div class="ini-hero">
+          <div class="pill">Construtora Planner Engenharia</div>
+          <h2>Simulador de Lances — disputa de licitação</h2>
+          <p>
+            Este aplicativo calcula <b>quanto ofertar</b> a cada lance do concorrente, respeitando o
+            intervalo mínimo do edital e o seu piso interno, e avisa quando o valor entra na faixa
+            de inexequibilidade (75%) ou exige garantia adicional (85%). Ele não decide por você:
+            mostra o número, a folga e o alerta legal para a decisão ser tomada na hora da sessão.
+          </p>
+        </div>
 
         <div class="card">
-          <h2><span class="n">3</span>Situação da sua base</h2>
+          <h2><span class="n">1</span>Situação da sua base</h2>
           <p class="sub">
             Confere se o histórico está realmente sendo gravado. Se estes números não andarem depois
             de uma sessão, algo está errado — e é melhor descobrir aqui do que no fechamento do mês.
@@ -1838,10 +1861,12 @@
         </div>
       </section>
 
-      <!-- ===================== 2. CERTAMES (cadastro compartilhado) ===================== -->
-      <section class="panel on" id="p-certames">
+      <!-- ===================== 2. CERTAME (cadastro compartilhado) ===================== -->
+      <section class="panel" id="p-certames">
         <div class="card">
           <h2><span class="n">1</span>Cadastrar certame</h2>
+          <!-- v0.0.112 — classificação também pelo card da lista: troca rápida
+               INTERESSE ⇄ SÓ CADASTRO, persistida na coleção sim_certames. -->
           <p class="sub">
             Lista de licitações que a empresa acompanha, com classificação
             <b>INTERESSE</b> (vamos disputar) ou <b>SÓ CADASTRO</b> (registrado sem disputa). O
@@ -3281,7 +3306,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.111 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.112 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -4163,6 +4188,7 @@
           renderLicitacaoUI()
           renderChecklistAba()
           renderInicio()
+          renderManual()
         }
         /* UI: alternador no topo e cartão na aba Início */
         function renderLicitacaoUI() {
@@ -4396,6 +4422,9 @@
             }
             if (alvo === 'certames') {
               renderCertames()
+            }
+            if (alvo === 'manual') {
+              renderManual()
             }
             window.scrollTo({ top: 0, behavior: 'smooth' })
           })
@@ -11328,6 +11357,7 @@
                 renderVencida()
                 renderPainel()
                 renderInicio()
+                renderManual()
               })
             })
 
@@ -12717,6 +12747,7 @@
           renderAuditoria()
           renderLicitacaoUI()
           renderInicio()
+          renderManual()
           renderChecklistAba()
           /* v0.0.103 — cronômetro da sessão segue a licitação ativa: um
              único interval, sempre limpo e recriado aqui */
@@ -14410,87 +14441,89 @@
             })
         }
 
-        function renderInicio() {
-          // manual
+        /* v0.0.112 — o manual de uso mora na aba MANUAL (#p-manual); o Início
+           mantém só "Situação da sua base" e as licitações. */
+        function renderManual() {
           var m = $('manualUso')
-          if (m && !m.dataset.pronto) {
-            var passos = [
-              [
-                'Janela da licitação',
-                'Checklist → Edital → Parâmetros',
-                '＋ Nova Licitação (ou Abrir no card da equipe) abre a janela com as etapas de preparação — evita descobrir no dia que faltou certidão ou intervalo. Ao concluir os Parâmetros, a janela fecha e abre a aba 2. Disputa da página principal.',
-              ],
-              [
-                'Início',
-                'Leia o resumo da disputa e o manual de uso',
-                'Visão geral e rotina de sessão antes de começar.',
-              ],
-              [
-                'Edital',
-                'Carregar o PDF e conferir o que foi lido',
-                'O aplicativo mostra o trecho de onde tirou cada número. Edital sempre prevalece.',
-              ],
-              [
-                'Parâmetros',
-                'Valor licitado, orçamento, intervalo e piso',
-                'Sem intervalo não há cálculo; sem orçamento não há alerta de 75% e 85%.',
-              ],
-              [
-                'Disputa',
-                'Cronômetro, lance do concorrente e nosso lance',
-                'Digite o lance do concorrente e tecle Enter. O valor grande é o que vai para a plataforma.',
-              ],
-              [
-                'Painel',
-                'Conferir a situação da licitação escolhida',
-                'Mostra a leitura por licitação participada: onde o preço parou e quanto de folga sobrou.',
-              ],
-              [
-                'Histórico',
-                'Arquivar a sessão e classificar o resultado',
-                'Arquivar guarda os dados; VENCEDOR marca a vitória e libera os indicadores.',
-              ],
-              [
-                'Acompanhamento',
-                'Atualizar a etapa de cada licitação',
-                'Habilitação, recurso, contrato. É o que mostra o que está pendente e com quem.',
-              ],
-              [
-                'Vencida',
-                'Classificar como a vitória (ou a perda) aconteceu',
-                'Alimenta a leitura de natureza da vitória, não muda o resultado.',
-              ],
-              [
-                'Indicadores',
-                'Ler taxa de sucesso, contratos e eficiência',
-                'Tudo sai do histórico. Se um número não mexe, é porque a sessão não foi arquivada.',
-              ],
-              [
-                'Relatórios',
-                'Gerar o PDF, a imagem e os dados',
-                'Filtre por período, escolha os gráficos e imprima ou exporte.',
-              ],
-            ]
-            m.innerHTML = passos
-              .map(function (p, i) {
-                return (
-                  '<div class="ini-passo"><div class="ini-num">' +
-                  (i + 1) +
-                  '</div><div>' +
-                  '<div class="tit">' +
-                  esc(p[0]) +
-                  ' — ' +
-                  esc(p[1]) +
-                  '</div>' +
-                  '<div class="txt">' +
-                  esc(p[2]) +
-                  '</div></div></div>'
-                )
-              })
-              .join('')
-            m.dataset.pronto = '1'
-          }
+          if (!m || m.dataset.pronto) return
+          var passos = [
+            [
+              'Janela da licitação',
+              'Checklist → Edital → Parâmetros',
+              '＋ Nova Licitação (ou Abrir no card da equipe) abre a janela com as etapas de preparação — evita descobrir no dia que faltou certidão ou intervalo. Ao concluir os Parâmetros, a janela fecha e abre a aba 2. Disputa da página principal.',
+            ],
+            [
+              'Início',
+              'Situação da sua base e as licitações',
+              'Visão geral do que já existe. O passo a passo completo de uso é esta aba Manual.',
+            ],
+            [
+              'Edital',
+              'Carregar o PDF e conferir o que foi lido',
+              'O aplicativo mostra o trecho de onde tirou cada número. Edital sempre prevalece.',
+            ],
+            [
+              'Parâmetros',
+              'Valor licitado, orçamento, intervalo e piso',
+              'Sem intervalo não há cálculo; sem orçamento não há alerta de 75% e 85%.',
+            ],
+            [
+              'Disputa',
+              'Cronômetro, lance do concorrente e nosso lance',
+              'Digite o lance do concorrente e tecle Enter. O valor grande é o que vai para a plataforma.',
+            ],
+            [
+              'Painel',
+              'Conferir a situação da licitação escolhida',
+              'Mostra a leitura por licitação participada: onde o preço parou e quanto de folga sobrou.',
+            ],
+            [
+              'Histórico',
+              'Arquivar a sessão e classificar o resultado',
+              'Arquivar guarda os dados; VENCEDOR marca a vitória e libera os indicadores.',
+            ],
+            [
+              'Acompanhamento',
+              'Atualizar a etapa de cada licitação',
+              'Habilitação, recurso, contrato. É o que mostra o que está pendente e com quem.',
+            ],
+            [
+              'Vencida',
+              'Classificar como a vitória (ou a perda) aconteceu',
+              'Alimenta a leitura de natureza da vitória, não muda o resultado.',
+            ],
+            [
+              'Indicadores',
+              'Ler taxa de sucesso, contratos e eficiência',
+              'Tudo sai do histórico. Se um número não mexe, é porque a sessão não foi arquivada.',
+            ],
+            [
+              'Relatórios',
+              'Gerar o PDF, a imagem e os dados',
+              'Filtre por período, escolha os gráficos e imprima ou exporte.',
+            ],
+          ]
+          m.innerHTML = passos
+            .map(function (p, i) {
+              return (
+                '<div class="ini-passo"><div class="ini-num">' +
+                (i + 1) +
+                '</div><div>' +
+                '<div class="tit">' +
+                esc(p[0]) +
+                ' — ' +
+                esc(p[1]) +
+                '</div>' +
+                '<div class="txt">' +
+                esc(p[2]) +
+                '</div></div></div>'
+              )
+            })
+            .join('')
+          m.dataset.pronto = '1'
+        }
 
+        function renderInicio() {
           // KPIs da base
           var k = $('iniKpi')
           if (k) {
@@ -14631,11 +14664,22 @@
             '<b style="font-size:13.5px">' +
             esc(x.certame) +
             '</b>' +
-            '<span class="tag ' +
-            (eInt ? 't-ok' : 't-neutral') +
-            '">' +
-            certNomeClass(x.classificacao) +
-            '</span>' +
+            /* v0.0.112 — a própria etiqueta troca a classificação (INTERESSE ⇄
+               SÓ CADASTRO) e grava no servidor; quem não pode editar vê-a só
+               como indicador. */
+            (window.__PERFIL.pode_editar
+              ? '<button class="tag ' +
+                (eInt ? 't-ok' : 't-neutro') +
+                '" data-cert-classificar="' +
+                esc(x.id) +
+                '" title="Trocar a classificação (INTERESSE ⇄ SÓ CADASTRO)" style="cursor:pointer;border:none;font-family:inherit">' +
+                certNomeClass(x.classificacao) +
+                '</button>'
+              : '<span class="tag ' +
+                (eInt ? 't-ok' : 't-neutro') +
+                '">' +
+                certNomeClass(x.classificacao) +
+                '</span>') +
             '<span style="flex:1"></span>' +
             (window.__PERFIL.pode_editar
               ? '<button class="act ghost sm" data-cert-editar="' + esc(x.id) + '">Editar</button>'
@@ -14781,6 +14825,31 @@
               if (!x) return
               if (!confirm('Excluir o certame "' + x.certame + '" para TODA a equipe?')) return
               postParent('planner.certame.excluir', { certame_id: x.id })
+            })
+          })
+          bindCertClassificar(el)
+        }
+
+        /* v0.0.112 — troca rápida da classificação no próprio card:
+           INTERESSE ⇄ SÓ CADASTRO, gravada direto no servidor via
+           planner.certame.classificar (certames.ts). O click aplica na hora
+           (otimista); a resposta do servidor recompõe a lista — se a gravação
+           falhar, a etiqueta volta ao valor real e o KPI se corrige. */
+        function bindCertClassificar(el) {
+          el.querySelectorAll('button[data-cert-classificar]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var x = null
+              CERTS_REMOTA.forEach(function (c) {
+                if (c.id === b.dataset.certClassificar) x = c
+              })
+              if (!x) return
+              var nova = x.classificacao === 'INTERESSE' ? 'SO_CADASTRO' : 'INTERESSE'
+              x.classificacao = nova
+              renderCertames()
+              postParent('planner.certame.classificar', {
+                certame_id: x.id,
+                classificacao: nova,
+              })
             })
           })
         }
