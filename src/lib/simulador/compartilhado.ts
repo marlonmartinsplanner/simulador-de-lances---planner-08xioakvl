@@ -2,6 +2,7 @@ import pb from '@/lib/pocketbase/client'
 import { iniciarMinhaSenha } from './minhaSenha'
 import { iniciarCertames } from '@/lib/simulador/certames'
 import { iniciarGestaoUsuarios } from '@/lib/simulador/gestaoUsuarios'
+import { iniciarAtaAnexos } from '@/lib/simulador/ataAnexos'
 import type { UsuarioPlanner } from '@/pages/TelaLogin'
 
 /**
@@ -117,6 +118,9 @@ export function iniciarCompartilhado({
   // Minha senha (qualquer usuário logado): troca da PRÓPRIA senha pelo SDK
   // nativo (oldPassword) — migration 0026 abriu a updateRule só para isso.
   const pararMinhaSenha = iniciarMinhaSenha({ usuario, janela })
+  // Anexos da ata (v0.0.111): coleção sim_ata_anexos, arquivo pela API nativa
+  // de arquivos do PocketBase — upload/lista/download/exclusão via postMessage.
+  const pararAnexos = iniciarAtaAnexos({ usuario, janela })
 
   function enviar(msg: Dicionario) {
     const w = janela()
@@ -390,6 +394,7 @@ export function iniciarCompartilhado({
     pararCertames()
     pararGestao()
     pararMinhaSenha()
+    pararAnexos()
     window.removeEventListener('message', aoMensagem)
     window.removeEventListener('focus', recarregar)
     window.clearInterval(relogio)

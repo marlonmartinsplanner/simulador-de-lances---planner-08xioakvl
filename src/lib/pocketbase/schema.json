@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T15:56:51.807Z",
+  "generatedAt": "2026-12-17T18:11:38.338Z",
   "collections": [
     {
       "name": "users",
@@ -727,6 +727,70 @@
         }
       ],
       "indexes": ["CREATE INDEX idx_sim_certames_cert_id ON sim_certames (cert_id)"]
+    },
+    {
+      "name": "sim_ata_anexos",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && @request.auth.verified = true && @request.auth.bloqueado != true && (@request.auth.pode_ler = true || @request.auth.is_master = true)",
+        "view": "@request.auth.id != '' && @request.auth.verified = true && @request.auth.bloqueado != true && (@request.auth.pode_ler = true || @request.auth.is_master = true)",
+        "create": "@request.auth.id != '' && @request.auth.verified = true && @request.auth.bloqueado != true && (@request.auth.pode_editar = true || @request.auth.is_master = true)",
+        "update": null,
+        "delete": "@request.auth.id != '' && @request.auth.verified = true && @request.auth.bloqueado != true && (@request.auth.pode_excluir = true || @request.auth.is_master = true)"
+      },
+      "fields": [
+        {
+          "name": "lic_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "arquivo",
+          "type": "file",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "quem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "anexado_em",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "tamanho",
+          "type": "number",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_sim_ata_anexos_lic_id ON sim_ata_anexos (lic_id)"]
     }
   ]
 }

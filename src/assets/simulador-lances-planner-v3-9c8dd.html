@@ -3281,7 +3281,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.110 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.111 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -15177,10 +15177,11 @@
            mascarado ao digitar como 000.000.000-00, e cargo/função) — o bloco
            "Assinaturas" no fim do documento se re-renderiza em tempo real;
            data da assinatura = data de emissão da ata.
-           Escopo do hash: SHA-256 do texto das seções 1 a 5 — EXCLUI o bloco
-           de assinaturas e o próprio rodapé de verificação (removidos por
-           ataTextoHash antes do cálculo), então o código não muda enquanto
-           o usuário digita os assinantes.
+           Escopo do hash: SHA-256 do texto das seções 1 a 6 (v0.0.111: a seção
+           6 é a RELAÇÃO de documentos anexados, conteúdo da ata) — EXCLUI o
+           bloco de assinaturas e o próprio rodapé de verificação (removidos
+           por ataTextoHash antes do cálculo), então o código não muda
+           enquanto o usuário digita os assinantes.
            Antes: bloco "Assinaturas" com até 3 assinantes (nome, CPF e cargo/função)
            preenchidos em inputs DENTRO do modal — lembrados só na memória JS
            da aba (ATA_ASSINANTES), nunca em S nem no servidor. Cada assinante
@@ -15215,7 +15216,204 @@
           '.ata-assin-form label{display:block;font-size:10.5px;color:#5a6478;margin:0 0 3px}' +
           '.ata-assin-form input{padding:6px 8px;font-size:13px}' +
           '.ata-assin-form .ata-af-cargo{margin-top:6px}' +
-          '@media (max-width:720px){.ata-assin-form{grid-template-columns:1fr}}'
+          '@media (max-width:720px){.ata-assin-form{grid-template-columns:1fr}}' +
+          /* v0.0.111 — anexos da ata: painel de entrada no modal e linhas no
+             documento (a relação de anexos entra no hash — é conteúdo) */
+          '.ata-anexos-form{margin:6px 0 12px;padding:12px 14px;border:1px solid #d5dbe7;border-radius:9px;background:#f6f9fd}' +
+          '.ata-anexos-form .ata-anexos-topo{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}' +
+          '.ata-anexos-form .ata-anexos-titulo{font-size:12px;font-weight:700;color:#1860a8;text-transform:uppercase;letter-spacing:.5px}' +
+          '.ata-anexos-form small{color:#8a92a6}' +
+          '.ata-anexos-lista{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}' +
+          '.ata-anexos-lista li{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #d5dbe7;border-radius:8px;padding:6px 10px;background:#fff;font-size:12.5px}' +
+          '.ata-anexos-lista .ata-anexo-nome{font-weight:600;color:#1b2333;word-break:break-all}' +
+          '.ata-anexos-lista .ata-anexo-det{color:#5a6478;font-size:11px;margin-top:2px}' +
+          '.ata-anexos-lista .ata-anexo-acoes{display:flex;gap:6px;flex-shrink:0}' +
+          '.ata-anexos-status{font-size:11.5px;color:#5a6478;margin-top:6px;min-height:15px}' +
+          '.ata-anexo-erro{color:var(--bad,#a80018)}' +
+          '.ata-anexos-tb td{font-size:12px}' +
+          '@media (max-width:720px){.ata-anexos-form .ata-anexos-topo{align-items:stretch;flex-direction:column}}'
+        /* v0.0.111 — ANEXOS DA ATA: documentos (PDF, imagens, planilhas, DOCX)
+           anexados à licitação ATIVA, gravados no servidor (coleção
+           sim_ata_anexos, migration 1733000003) pela ponte React
+           (src/lib/simulador/ataAnexos.ts) — aqui só a UI fala por
+           postMessage (planner.ata.*). São conteúdo da ata e COMPARTILHADOS
+           (diferente dos assinantes, que ficam só na memória da aba):
+           fechou e reabriu o modal, ou deu F5, a lista volta do servidor.
+           A RELAÇÃO de anexos entra no documento como seção numerada e,
+           como é conteúdo, entra no hash SHA-256 (a nota do rodapé diz
+           "seções 1 a 6" e menciona os anexos). */
+        var ATA_ANEXOS = []
+        var ATA_ANEXOS_LIC = ''
+        var ATA_ANEXOS_STATUS = { texto: '', erro: false }
+        function ataAnexoTamanhoFmt(n) {
+          var b = Number(n) || 0
+          if (b >= 1048576) return (b / 1048576).toFixed(1).replace('.', ',') + ' MB'
+          if (b >= 1024) return Math.round(b / 1024) + ' KB'
+          return b + ' B'
+        }
+        function ataAnexoStatusHtml() {
+          if (!ATA_ANEXOS_STATUS.texto) return ''
+          return (
+            '<div class="ata-anexos-status' +
+            (ATA_ANEXOS_STATUS.erro ? ' ata-anexo-erro' : '') +
+            '">' +
+            esc(ATA_ANEXOS_STATUS.texto) +
+            '</div>'
+          )
+        }
+        /* painel de anexos (html do modal) — lista do servidor + escolher */
+        function ataAnexosFormHtml() {
+          var h =
+            '<div class="ata-anexos-form"><div class="ata-anexos-topo">' +
+            '<div><div class="ata-anexos-titulo">Documentos anexados</div>' +
+            '<small>Gravados no servidor junto à licitação — a equipe vê os mesmos anexos. PDF, PNG/JPG/WebP, DOCX, XLSX, CSV ou TXT, até 10 MB por arquivo.</small></div>' +
+            '<div style="display:flex;gap:6px;flex-shrink:0">' +
+            '<button class="act sm" id="btnAtaAnexoEscolher">📎 Anexar documento</button>' +
+            '<button class="act ghost sm" id="btnAtaAnexoRecarregar" aria-label="Recarregar anexos">↻</button>' +
+            '</div></div>' +
+            '<input type="file" id="ataAnexoInput" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv,.txt" style="display:none">' +
+            '<ul class="ata-anexos-lista" id="ataAnexosLista">'
+          if (!ATA_ANEXOS.length) {
+            h +=
+              '<li style="justify-content:center;color:#8a92a6">Nenhum documento anexado ainda.</li>'
+          } else {
+            ATA_ANEXOS.forEach(function (a) {
+              var det = []
+              if (a.anexadoEm) {
+                var d = new Date(a.anexadoEm)
+                if (!isNaN(d.getTime())) det.push('Anexado em ' + d.toLocaleString('pt-BR'))
+              }
+              if (a.quem) det.push('por ' + esc(String(a.quem)))
+              h +=
+                '<li>' +
+                '<div><span class="ata-anexo-nome">' +
+                esc(String(a.nome || '')) +
+                '</span>' +
+                (a.tamanho
+                  ? '<span style="color:#8a92a6"> · ' + ataAnexoTamanhoFmt(a.tamanho) + '</span>'
+                  : '') +
+                (det.length ? '<div class="ata-anexo-det">' + det.join(' · ') + '</div>' : '') +
+                '</div>' +
+                '<div class="ata-anexo-acoes">' +
+                '<button class="act ghost sm" data-ata-anexo-baixar="' +
+                esc(a.id) +
+                '" aria-label="Baixar ' +
+                esc(String(a.nome || '')) +
+                '">⬇ Baixar</button>' +
+                '<button class="act ghost sm" data-ata-anexo-excluir="' +
+                esc(a.id) +
+                '" aria-label="Remover ' +
+                esc(String(a.nome || '')) +
+                '">Remover</button>' +
+                '</div></li>'
+            })
+          }
+          h += '</ul>' + ataAnexoStatusHtml() + '</div>'
+          return h
+        }
+        /* seção do documento: relação dos anexos (nome e data de anexo; sem
+           o conteúdo do arquivo). Sem anexos = aviso vazio, como as demais. */
+        function ataAnexosSecao() {
+          if (!ATA_ANEXOS.length)
+            return (
+              ataSec('6. Documentos anexados') +
+              '<div class="ata-vazio">Nenhum documento anexado.</div>'
+            )
+          var h =
+            ataSec('6. Documentos anexados') +
+            '<table class="ata-tb ata-anexos-tb"><thead><tr>' +
+            '<th>Documento</th><th class="num">Tamanho</th><th>Anexado em</th><th>Por</th>' +
+            '</tr></thead><tbody>'
+          ATA_ANEXOS.forEach(function (a) {
+            var quando = '—'
+            if (a.anexadoEm) {
+              var d = new Date(a.anexadoEm)
+              if (!isNaN(d.getTime())) quando = d.toLocaleString('pt-BR')
+            }
+            h +=
+              '<tr><td>' +
+              esc(String(a.nome || '')) +
+              '</td>' +
+              '<td class="num">' +
+              (a.tamanho ? ataAnexoTamanhoFmt(a.tamanho) : '—') +
+              '</td>' +
+              '<td>' +
+              quando +
+              '</td>' +
+              '<td>' +
+              esc(String(a.quem || '—')) +
+              '</td></tr>'
+          })
+          h += '</tbody></table>'
+          return h
+        }
+        /* pede a lista à ponte; modal fechada = guarda para a próxima abertura */
+        function ataAnexosPuxar() {
+          var licId = idLicitacaoAtiva()
+          if (!licId) return
+          ATA_ANEXOS_LIC = licId
+          postParent('planner.ata.anexos-listar', { lic_id: licId })
+        }
+        /* repinta SÓ o painel de anexos do modal (não mexe no corpo/ata) */
+        function ataAnexosRepintarPainel() {
+          var alvo = $('ataAnexosPainel')
+          if (!alvo) return
+          alvo.innerHTML = ataAnexosFormHtml()
+          ataAnexosLigarBotoes()
+        }
+        /* liga os botões do painel de anexos (chamado após cada repintura) */
+        function ataAnexosLigarBotoes() {
+          var eEscolher = $('btnAtaAnexoEscolher')
+          var eInput = $('ataAnexoInput')
+          var eRecarregar = $('btnAtaAnexoRecarregar')
+          if (eEscolher && eInput)
+            eEscolher.addEventListener('click', function () {
+              eInput.click()
+            })
+          if (eRecarregar)
+            eRecarregar.addEventListener('click', function () {
+              ATA_ANEXOS_STATUS = { texto: 'Recarregando…', erro: false }
+              ataAnexosRepintarPainel()
+              ataAnexosPuxar()
+            })
+          var li = document.querySelectorAll('#ataAnexosPainel [data-ata-anexo-baixar]')
+          for (var i = 0; i < li.length; i++)
+            li[i].addEventListener('click', function (ev) {
+              var id = ev.currentTarget.getAttribute('data-ata-anexo-baixar')
+              postParent('planner.ata.anexo-baixar', { anexo_id: id })
+            })
+          var lx = document.querySelectorAll('#ataAnexosPainel [data-ata-anexo-excluir]')
+          for (var j = 0; j < lx.length; j++)
+            lx[j].addEventListener('click', function (ev) {
+              var id = ev.currentTarget.getAttribute('data-ata-anexo-excluir')
+              if (!window.confirm('Remover este anexo da ata?')) return
+              postParent('planner.ata.anexo-excluir', { lic_id: ATA_ANEXOS_LIC, anexo_id: id })
+            })
+          var inp = $('ataAnexoInput')
+          if (inp)
+            inp.addEventListener('change', function () {
+              if (!inp.files || !inp.files.length) return
+              var nomes = []
+              for (var k = 0; k < inp.files.length; k++) nomes.push(inp.files[k].name)
+              ATA_ANEXOS_STATUS = {
+                texto: 'Enviando ' + nomes.length + ' arquivo(s)…',
+                erro: false,
+              }
+              ataAnexosRepintarPainel()
+              postParent('planner.ata.anexo-enviar', {
+                lic_id: ATA_ANEXOS_LIC,
+                arquivos: Array.prototype.slice.call(inp.files),
+                anexado_em: new Date().toISOString(),
+              })
+              inp.value = ''
+            })
+        }
+        /* repinta o painel E o corpo da ata (a seção 6 muda junto) — usado
+           quando a LISTA muda (anexo gravado, excluído, lista recebida) */
+        function ataAnexosReagir() {
+          ataAnexosRepintarPainel()
+          ataReagir()
+        }
         var ATA_HTML_CORRENTE = ''
 
         /* v0.0.110 — assinantes digitados no modal, SÓ na memória desta aba:
@@ -15404,7 +15602,7 @@
             h += '<span class="ata-hashcode">indisponível neste navegador</span>'
           else h += '<span class="ata-hashcode">calculando…</span>'
           h +=
-            '<div class="ata-hash-nota">Hash SHA-256 do conteúdo da ata (seções 1 a 5), gerado no navegador para ' +
+            '<div class="ata-hash-nota">Hash SHA-256 do conteúdo da ata (seções 1 a 6, incluindo a relação de documentos anexados), gerado no navegador para ' +
             'verificação de integridade; não inclui os assinantes e não substitui assinatura digital ICP-Brasil.</div></div>'
           return h
         }
@@ -15575,6 +15773,10 @@
             ) +
             '</tbody></table>'
 
+          /* v0.0.111 — 6. documentos anexados: relação dos arquivos gravados
+             no servidor para esta licitação (nome, tamanho, data e quem). */
+          h += ataAnexosSecao()
+
           /* assinaturas + rodapé — embrulhados em blocos marcados, que
              ataTextoHash remove antes de calcular o hash de verificação */
           h += '<div class="ata-bloco-assinaturas">' + ataSec('Assinaturas')
@@ -15630,6 +15832,9 @@
             ATA_HTML_CORRENTE +
             '</div>' +
             '</div>' +
+            '<div id="ataAnexosPainel">' +
+            ataAnexosFormHtml() +
+            '</div>' +
             '<div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px">' +
             '<button class="act" id="btnAtaWord">⬇ Exportar Word</button>' +
             '<button class="act" id="btnAtaImprimir">🖨 Imprimir / Salvar PDF</button>' +
@@ -15673,6 +15878,8 @@
                 })
             })(nAss)
           }
+          ataAnexosLigarBotoes()
+          ataAnexosPuxar()
           ataRecalcularHash()
           j.addEventListener('click', function (ev) {
             if (ev.target === j) ataFechar()
@@ -15822,6 +16029,24 @@
           }
         }
 
+        /* v0.0.111 — respostas da ponte React (src/lib/simulador/ataAnexos.ts):
+           lista de anexos, erro e confirmações. Só aceita resposta da
+           licitação que o modal pediu por último (ATA_ANEXOS_LIC). */
+        window.addEventListener('message', function (ev) {
+          if (ev.origin !== window.location.origin) return
+          var d = ev.data
+          if (!d || typeof d !== 'object' || typeof d.tipo !== 'string') return
+          if (d.tipo === 'planner.ata.anexos-lista') {
+            if (String(d.lic_id || '') !== ATA_ANEXOS_LIC) return
+            ATA_ANEXOS = Array.isArray(d.anexos) ? d.anexos : []
+            ATA_ANEXOS_STATUS = { texto: ATA_ANEXOS.length ? '' : '', erro: false }
+            ataAnexosReagir()
+            ataRecalcularHash()
+          } else if (d.tipo === 'planner.ata.anexo-erro') {
+            ATA_ANEXOS_STATUS = { texto: String(d.erro || 'Falha nos anexos.'), erro: true }
+            ataAnexosRepintarPainel()
+          }
+        })
         ;(function () {
           var b = $('btnGerarAta')
           if (b) b.addEventListener('click', ataAbrir)
