@@ -2227,9 +2227,30 @@
               <button class="act ghost sm" id="btnCronoSessaoZerar">Zerar</button>
             </span>
           </div>
+          <div class="row" style="margin-top: 8px; align-items: center; gap: 8px">
+            <label for="cronoSessaoLimite" style="font-size: 11px; color: var(--txt2)"
+              >Tempo limite (min)</label
+            >
+            <input
+              id="cronoSessaoLimite"
+              type="number"
+              min="1"
+              step="1"
+              inputmode="numeric"
+              placeholder="sem limite"
+              autocomplete="off"
+              style="width: 74px; padding: 4px 8px"
+            />
+            <span
+              id="cronoSessaoAviso"
+              style="display: none; font-size: 11.5px; font-weight: 800; color: var(--bad)"
+              >⏰ Tempo limite atingido</span
+            >
+          </div>
           <div class="hint" style="margin-top: 6px">
             Tempo total da sessão, salvo junto da licitação: continua de onde parou ao reabrir a
-            janela, após F5 ou em outro computador. Fica em âmbar após 1 hora.
+            janela, após F5 ou em outro computador. Fica em âmbar após 1 hora. Com um tempo limite
+            definido, toca um alerta sonoro ao atingi-lo e o tempo fica vermelho — a contagem segue.
           </div>
         </div>
 
@@ -3818,6 +3839,7 @@
           extr: null,
           escada: null, // {partida, limite, degraus, gerada} — programação salva no sistema
           cronoSessao: null, // v0.0.103 — cronômetro da sessão de disputa
+          cronoSessaoLimite: null, // v0.0.104 — tempo limite (min) do alerta da sessão
         }
 
         function load() {
@@ -3938,6 +3960,9 @@
             /* v0.0.102 — snapshots salvos por versões antigas não têm o campo:
                zera para não herdar o desconto de outra licitação */
             if (snap.S.descontoDesejado == null) S.descontoDesejado = 0
+            /* v0.0.104 — snapshots salvos por versões antigas não têm o tempo
+               limite do alerta da sessão: zera para não herdar de outra licitação */
+            if (snap.S.cronoSessaoLimite === undefined) S.cronoSessaoLimite = null
             save()
           }
           try {
@@ -4033,6 +4058,7 @@
             extr: null,
             escada: null,
             cronoSessao: null, // v0.0.103 — cronômetro da sessão de disputa
+            cronoSessaoLimite: null, // v0.0.104 — tempo limite (min) do alerta da sessão
             numParticipantes: null,
             fornecedorNum: null,
           }
@@ -7748,7 +7774,16 @@
             S.cronoSessao = {
               inicio: typeof csx.inicio === 'number' && csx.inicio > 0 ? csx.inicio : null,
               acumulado: typeof csx.acumulado === 'number' && csx.acumulado > 0 ? csx.acumulado : 0,
+              /* v0.0.104 — flag do alerta de limite vem junto: quem já viu o
+                alerta em outra máquina não o re-dispara */
+              alertou: csx.alertou === true,
             }
+          }
+          /* v0.0.104 — tempo limite (min) do alerta da sessão; registros antigos
+            sem o campo não tocam no valor local */
+          if (estado.cronoSessaoLimite !== undefined) {
+            var clx = parseFloat(estado.cronoSessaoLimite)
+            S.cronoSessaoLimite = !isNaN(clx) && clx > 0 ? clx : null
           }
           if (estado.disputa && Array.isArray(estado.disputa.rodadas))
             S.rodadas = estado.disputa.rodadas.slice()
@@ -7806,6 +7841,11 @@
             etapa: (id && EST_ETAPAS[id]) || 'checklist',
             /* v0.0.103 — cronômetro da sessão vai junto do estado compartilhado */
             cronoSessao: S.cronoSessao || null,
+            /* v0.0.104 — tempo limite (min) do alerta da sessão vai junto */
+            cronoSessaoLimite:
+              S.cronoSessaoLimite != null && !isNaN(parseFloat(S.cronoSessaoLimite))
+                ? parseFloat(S.cronoSessaoLimite)
+                : null,
             checklist: lerChecklist(),
             editalDados: S.editalDados || null,
             parametros: {
@@ -14850,6 +14890,38 @@
           criar outro — renders periódicos da disputa não duplicam timers.
           ===================================================================== */
         var SESS_TIMER = null
+        var SESS_ALERT_TIMERS = [] // bipes programados do alerta — Pausar/Zerar silencia
+        function cronoSessaoSilenciarAlerta() {
+          SESS_ALERT_TIMERS.forEach(function (t) {
+            clearTimeout(t)
+          })
+          SESS_ALERT_TIMERS = []
+        }
+        /* AudioContext só toca após interação do usuário: o clique em
+           Iniciar/Retomar cria/resume o contexto (mesma instância dos
+           cronômetros antigos, window.__cronoAC — sem arquivos externos) */
+        function cronoSessaoPrepararAudio() {
+          try {
+            var AC = window.AudioContext || window.webkitAudioContext
+            if (!AC) return
+            if (!window.__cronoAC) window.__cronoAC = new AC()
+            if (window.__cronoAC.state === 'suspended') {
+              try {
+                window.__cronoAC.resume()
+              } catch (e) {}
+            }
+          } catch (e) {}
+        }
+        /* v0.0.104 — alerta de fim do tempo: bip curto repetido 3 vezes */
+        function cronoSessaoAlertaSonoro() {
+          var i = 0
+          function bipe() {
+            cronoTom(880, 0.12, 0.35, 'square')
+            i++
+            if (i < 3) SESS_ALERT_TIMERS.push(setTimeout(bipe, 260))
+          }
+          bipe()
+        }
         function cronoSessaoMs() {
           var cs = S.cronoSessao
           if (!cs) return 0
@@ -14874,9 +14946,21 @@
           if (!t) return
           var ms = cronoSessaoMs()
           t.textContent = cronoSessaoFmt(ms)
-          /* destaque âmbar quando a sessão passa de 1 hora — a contagem segue */
-          t.style.color = ms >= 3600000 ? '#c99400' : ''
+          /* v0.0.104 — vermelho com o tempo limite batido CONTANDO; pausar
+             ou zerar volta ao âmbar (>1h) ou normal; a contagem segue sempre */
+          var limite = parseFloat(S.cronoSessaoLimite)
+          var estourou = limite > 0 && ms >= limite * 60000
           var rodando = !!(S.cronoSessao && S.cronoSessao.inicio)
+          t.style.color = estourou && rodando ? 'var(--bad)' : ms >= 3600000 ? '#c99400' : ''
+          var av = $('cronoSessaoAviso')
+          if (av) av.style.display = estourou ? '' : 'none'
+          /* som dispara UMA vez por sessão: flag alertou gravada junto do
+             estado — outro usuário/máquina que já viu não re-dispara */
+          if (estourou && rodando && S.cronoSessao && !S.cronoSessao.alertou) {
+            S.cronoSessao.alertou = true
+            cronoSessaoGravar()
+            cronoSessaoAlertaSonoro()
+          }
           var b = $('btnCronoSessao')
           if (b) b.textContent = rodando ? 'Pausar' : ms > 0 ? 'Retomar' : 'Iniciar'
           var e = $('cronoSessaoEstado')
@@ -14884,6 +14968,12 @@
         }
         function cronoSessaoAgendar() {
           cronoSessaoPararTimer()
+          /* reflete o tempo limite salvo no campo (só quando ele não está em foco) */
+          var lim = $('cronoSessaoLimite')
+          if (lim && document.activeElement !== lim) {
+            var lv = parseFloat(S.cronoSessaoLimite)
+            lim.value = !isNaN(lv) && lv > 0 ? lv : ''
+          }
           cronoSessaoRender()
           if (S.cronoSessao && S.cronoSessao.inicio)
             SESS_TIMER = setInterval(cronoSessaoRender, 1000)
@@ -14896,20 +14986,34 @@
         }
         function cronoSessaoAlternar() {
           if (!S.cronoSessao || typeof S.cronoSessao !== 'object')
-            S.cronoSessao = { inicio: null, acumulado: 0 }
+            S.cronoSessao = { inicio: null, acumulado: 0, alertou: false }
           if (S.cronoSessao.inicio) {
-            /* Pausar: congela mantendo o total acumulado */
+            /* Pausar: congela mantendo o total acumulado e silencia o alerta */
+            cronoSessaoSilenciarAlerta()
             S.cronoSessao.acumulado = cronoSessaoMs()
             S.cronoSessao.inicio = null
           } else {
-            /* Iniciar/Retomar: retomar soma ao tempo anterior */
+            /* Iniciar/Retomar: retomar soma ao tempo anterior; prepara o áudio
+               aqui — a interação do usuário é o que libera o AudioContext */
+            cronoSessaoPrepararAudio()
             S.cronoSessao.inicio = Date.now()
           }
           cronoSessaoGravar()
           cronoSessaoAgendar()
         }
         function cronoSessaoZerar() {
-          S.cronoSessao = { inicio: null, acumulado: 0 }
+          cronoSessaoSilenciarAlerta()
+          S.cronoSessao = { inicio: null, acumulado: 0, alertou: false }
+          cronoSessaoGravar()
+          cronoSessaoAgendar()
+        }
+        /* v0.0.104 — tempo limite (min) digitado: persiste junto do estado;
+           mudá-lo reativa o alerta para o novo limite (alertou volta a false) */
+        function cronoSessaoLimiteMudou() {
+          var lim = $('cronoSessaoLimite')
+          var v = parseFloat(lim && lim.value)
+          S.cronoSessaoLimite = !isNaN(v) && v > 0 ? v : null
+          if (S.cronoSessao && typeof S.cronoSessao === 'object') S.cronoSessao.alertou = false
           cronoSessaoGravar()
           cronoSessaoAgendar()
         }
@@ -14918,6 +15022,8 @@
           if (b) b.addEventListener('click', cronoSessaoAlternar)
           var z = $('btnCronoSessaoZerar')
           if (z) z.addEventListener('click', cronoSessaoZerar)
+          var lim = $('cronoSessaoLimite')
+          if (lim) lim.addEventListener('input', cronoSessaoLimiteMudou)
           /* aba volta a ficar visível: re-renderiza (o navegador atrasa os
             intervalos em aba oculta) e reagenda sem duplicar o timer */
           document.addEventListener('visibilitychange', cronoSessaoAgendar)
