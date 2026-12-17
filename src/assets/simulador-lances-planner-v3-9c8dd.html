@@ -2338,6 +2338,14 @@
               Arquivar sessão
             </button>
             <button
+              class="act ghost"
+              id="btnGerarAta"
+              style="font-size: 13px; padding: 13px 18px"
+              title="Gera a ata formal da sessão, com impressão / salvar em PDF"
+            >
+              📄 Gerar ata
+            </button>
+            <button
               class="act"
               id="btnSalvarDisputa"
               style="
@@ -3273,7 +3281,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.103 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.107 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -15135,6 +15143,302 @@
               .join('') +
             '</tbody></table></div>'
         }
+
+        /* =====================================================================
+           v0.0.107 — ATA DA SESSÃO DE DISPUTA (recurso novo, somente leitura)
+           Documento formal gerado no navegador a partir do estado JÁ registrado
+           da licitação ativa (S, S.rodadas, S.sessoes): nada é alterado nem
+           gravado. Abre numa janela modal (.jan) com "Imprimir / Salvar PDF";
+           a impressão sai por iframe oculto — o mesmo mecanismo do relatório
+           de indicadores — com layout limpo, sem botões nem fundo do app.
+           ===================================================================== */
+        var ATA_CSS =
+          '.ata-tb{width:100%;border-collapse:collapse;margin:8px 0 4px;font-size:12px}' +
+          '.ata-tb th,.ata-tb td{border:1px solid #d5dbe7;padding:6px 8px;text-align:left;vertical-align:top}' +
+          '.ata-tb th{background:#eef3fb;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:#1b2333}' +
+          '.ata-tb td.num,.ata-tb th.num{text-align:right;font-variant-numeric:tabular-nums}' +
+          '.ata-sec{font-size:12.5px;text-transform:uppercase;letter-spacing:.5px;color:#1860a8;margin:18px 0 2px;padding-left:8px;border-left:4px solid #1860a8}' +
+          '.ata-vazio{border:1px dashed #d5dbe7;padding:12px;text-align:center;color:#5a6478;font-size:12px;margin:8px 0}' +
+          '.ata-assinaturas{display:flex;justify-content:space-between;gap:40px;margin-top:46px;break-inside:avoid;page-break-inside:avoid}' +
+          '.ata-assin{text-align:center;font-size:12px;flex:1;max-width:280px}' +
+          '.ata-assin .ata-linha{border-bottom:1px solid #1b2333;height:34px;margin-bottom:6px}' +
+          '.ata-info-linha{font-size:11.5px;color:#5a6478;margin:6px 0}' +
+          '.ata-foot{margin-top:22px;padding-top:8px;border-top:1px solid #d5dbe7;font-size:9px;color:#5a6478}'
+        var ATA_HTML_CORRENTE = ''
+
+        function ataSec(t) {
+          return '<div class="ata-sec">' + t + '</div>'
+        }
+        function ataLinha(lb, vl) {
+          return (
+            '<tr><td style="width:44%">' +
+            lb +
+            '</td><td><b>' +
+            (vl == null || vl === '' ? '—' : vl) +
+            '</b></td></tr>'
+          )
+        }
+        /* status do lance vem com marcação (<b> etc.) do motor: tira as tags
+           e escapa — na ata só entra texto puro */
+        function ataTextoLimpo(t) {
+          return esc(String(t == null ? '' : t).replace(/<[^>]*>/g, ''))
+        }
+
+        function ataGerarHtml() {
+          var eng = S.objeto !== 'Outros' && S.objeto !== 'Outro'
+          var l75 = eng && S.orcamento > 0 ? S.orcamento * 0.75 : null
+          var l85 = eng && S.orcamento > 0 ? S.orcamento * 0.85 : null
+          var objEdital = S.editalDados && S.editalDados.objeto ? S.editalDados.objeto : ''
+          var rodadas = Array.isArray(S.rodadas) ? S.rodadas : []
+          var ss = Array.isArray(S.sessoes) ? S.sessoes : []
+          var u = rodadas.length ? rodadas[rodadas.length - 1] : null
+          var msSessao = cronoSessaoMs()
+          var h = ''
+
+          /* 1. cabeçalho + identificação */
+          h +=
+            '<div style="border-bottom:3px solid #1860a8;padding-bottom:10px;margin-bottom:14px">' +
+            '<div style="font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#a80018">Construtora Planner Engenharia</div>' +
+            '<div style="font-size:20px;font-weight:800;color:#1860a8;margin-top:3px">Ata da sessão de disputa</div>' +
+            '<div style="font-size:10.5px;color:#5a6478;margin-top:4px">Emitida em ' +
+            new Date().toLocaleString('pt-BR') +
+            '</div></div>'
+          h += ataSec('1. Identificação da licitação')
+          h +=
+            '<table class="ata-tb"><tbody>' +
+            ataLinha('Licitação', esc(nomeLicitacaoAtiva() || '(sem licitação)')) +
+            ataLinha('Certame', esc(S.certame || '—')) +
+            ataLinha('Órgão', esc(S.orgao || '—')) +
+            ataLinha('Objeto', esc(objEdital || S.objeto || '—')) +
+            ataLinha('Valor licitado', S.inicial > 0 ? money(S.inicial) : '—') +
+            ataLinha('Critério / modo', esc((S.criterio || '—') + (S.modo ? ' · ' + S.modo : ''))) +
+            '</tbody></table>'
+
+          /* 2. parâmetros utilizados */
+          h += ataSec('2. Parâmetros utilizados')
+          h +=
+            '<table class="ata-tb"><tbody>' +
+            ataLinha('Valor inicial licitado', S.inicial > 0 ? money(S.inicial) : '—') +
+            ataLinha(
+              'Orçamento estimado da administração',
+              S.orcamento > 0 ? money(S.orcamento) : '—',
+            ) +
+            ataLinha(
+              'Intervalo mínimo entre lances',
+              S.interv > 0 ? fmt(S.interv) + ' ' + esc(S.tipo || '') : '—',
+            ) +
+            ataLinha('Redução adicional', S.extra > 0 ? money(S.extra) : '—') +
+            ataLinha(
+              'Preço mínimo interno (piso)',
+              S.piso > 0 ? money(S.piso) : 'não configurado',
+            ) +
+            ataLinha(
+              'Limite legal 75% (art. 59, §4º)',
+              l75 != null ? money(l75) : 'não aplicável',
+            ) +
+            ataLinha(
+              'Limite garantia 85% (art. 59, §5º)',
+              l85 != null ? money(l85) : 'não aplicável',
+            ) +
+            ataLinha(
+              'Desconto desejado (parâmetros)',
+              S.descontoDesejado > 0 ? S.descontoDesejado.toFixed(2).replace('.', ',') + '%' : '—',
+            ) +
+            '</tbody></table>'
+
+          /* 3. lances da disputa */
+          h += ataSec('3. Lances da disputa')
+          if (!rodadas.length) {
+            h += '<div class="ata-vazio">Nenhum lance registrado nesta sessão de disputa.</div>'
+          } else {
+            h +=
+              '<table class="ata-tb"><thead><tr>' +
+              '<th class="num">Rodada</th><th class="num">Lance concorrente</th>' +
+              '<th class="num">Valor da obra do concorrente</th><th class="num">Nosso lance</th>' +
+              '<th class="num">Desc. conc.</th><th class="num">Nosso desc.</th>' +
+              '<th class="num">Folga ao piso</th><th>Status do lance</th></tr></thead><tbody>'
+            rodadas.forEach(function (r) {
+              h +=
+                '<tr>' +
+                '<td class="num"><b>' +
+                r.n +
+                '</b></td>' +
+                '<td class="num">' +
+                money(r.concorrente) +
+                '</td>' +
+                '<td class="num">' +
+                (r.valorObra != null
+                  ? money(r.valorObra) + (r.valorObraProprio ? '' : ' (=lance)')
+                  : '—') +
+                '</td>' +
+                '<td class="num">' +
+                (r.sugerido ? money(r.sugerido) : '—') +
+                '</td>' +
+                '<td class="num">' +
+                pct(r.descConcPct) +
+                '</td>' +
+                '<td class="num">' +
+                pct(r.nossoDescPct) +
+                '</td>' +
+                '<td class="num">' +
+                (r.folga != null ? money(r.folga) : '—') +
+                '</td>' +
+                '<td>' +
+                ataTextoLimpo(r.alerta || '—') +
+                '</td></tr>'
+            })
+            h += '</tbody></table>'
+          }
+
+          /* 4. histórico de sessões do cronômetro */
+          h += ataSec('4. Sessões do cronômetro da disputa')
+          if (S.cronoSessao && S.cronoSessao.inicio)
+            h +=
+              '<div class="ata-info-linha">Sessão em andamento — aberta em ' +
+              new Date(S.cronoSessao.inicio).toLocaleString('pt-BR') +
+              '; tempo decorrido até a emissão: ' +
+              cronoSessaoFmt(msSessao) +
+              '.</div>'
+          if (!ss.length) {
+            h += '<div class="ata-vazio">Nenhuma sessão registrada ainda.</div>'
+          } else {
+            h +=
+              '<table class="ata-tb"><thead><tr>' +
+              '<th>Início</th><th>Fim</th><th class="num">Duração</th>' +
+              '<th class="num">Lances</th><th>Tempo limite</th></tr></thead><tbody>'
+            ss.slice()
+              .reverse()
+              .forEach(function (s) {
+                var di = new Date(s.inicio)
+                var df = new Date(s.fim)
+                h +=
+                  '<tr>' +
+                  '<td style="white-space:nowrap">' +
+                  (isNaN(di.getTime()) ? '—' : di.toLocaleString('pt-BR')) +
+                  '</td>' +
+                  '<td style="white-space:nowrap">' +
+                  (isNaN(df.getTime()) ? '—' : df.toLocaleString('pt-BR')) +
+                  '</td>' +
+                  '<td class="num">' +
+                  cronoSessaoFmt(s.duracaoMs || 0) +
+                  '</td>' +
+                  '<td class="num">' +
+                  (s.lances != null ? s.lances : '—') +
+                  '</td>' +
+                  '<td>' +
+                  (s.limiteAtingido ? '⏰ Atingido' : '—') +
+                  '</td></tr>'
+              })
+            h += '</tbody></table>'
+          }
+
+          /* 5. indicadores finais */
+          h += ataSec('5. Indicadores finais')
+          h +=
+            '<table class="ata-tb"><tbody>' +
+            ataLinha('Total de rodadas registradas', String(rodadas.length)) +
+            ataLinha('Último lance do concorrente', u ? money(u.concorrente) : '—') +
+            ataLinha(
+              'Nosso lance atual / sugestão',
+              u ? (u.sugerido ? money(u.sugerido) : 'NÃO OFERTAR') : '—',
+            ) +
+            ataLinha('Nosso desconto atual', u ? pct(u.nossoDescPct) : '—') +
+            ataLinha('Folga até o piso', u && u.folga != null ? money(u.folga) : '—') +
+            ataLinha(
+              'Tempo total da sessão (cronômetro)',
+              msSessao > 0 ? cronoSessaoFmt(msSessao) : '—',
+            ) +
+            '</tbody></table>'
+
+          /* assinaturas + rodapé */
+          h +=
+            '<div class="ata-assinaturas">' +
+            '<div class="ata-assin"><div class="ata-linha"></div>Pregoeiro(a)</div>' +
+            '<div class="ata-assin"><div class="ata-linha"></div>Representante da Planner Engenharia</div>' +
+            '</div>' +
+            '<div class="ata-foot">Documento gerado pelo Simulador de Lances da Construtora Planner Engenharia, ' +
+            'a partir dos dados registrados na sessão de disputa. O edital e a plataforma prevalecem.</div>'
+          return h
+        }
+
+        function ataAbrir() {
+          var antiga = $('janAta')
+          if (antiga) antiga.parentNode.removeChild(antiga)
+          ATA_HTML_CORRENTE = ataGerarHtml()
+          var j = document.createElement('div')
+          j.id = 'janAta'
+          j.className = 'jan'
+          j.setAttribute('role', 'dialog')
+          j.setAttribute('aria-modal', 'true')
+          j.setAttribute('aria-label', 'Ata da sessão de disputa')
+          j.innerHTML =
+            '<div class="jan-caixa">' +
+            '<div class="jan-topo"><div><b>Ata da sessão de disputa</b><br>' +
+            '<small style="color:var(--txt2)">Somente leitura — gerada a partir do estado atual da licitação</small></div>' +
+            '<button class="act ghost sm" id="janAtaFechar" aria-label="Fechar ata">Fechar ✕</button></div>' +
+            '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif">' +
+            ATA_HTML_CORRENTE +
+            '</div>' +
+            '<div class="row" style="margin-top:14px;justify-content:flex-end">' +
+            '<button class="act" id="btnAtaImprimir">🖨 Imprimir / Salvar PDF</button>' +
+            '</div></div>'
+          document.body.appendChild(j)
+          j.classList.add('jan-on')
+          var focoAnterior = document.activeElement
+          function ataFechar() {
+            document.removeEventListener('keydown', ataTecla)
+            if (j.parentNode) j.parentNode.removeChild(j)
+            if (focoAnterior && focoAnterior.focus) focoAnterior.focus()
+          }
+          function ataTecla(e) {
+            if (e.key === 'Escape') ataFechar()
+          }
+          $('janAtaFechar').addEventListener('click', ataFechar)
+          $('btnAtaImprimir').addEventListener('click', ataImprimir)
+          j.addEventListener('click', function (ev) {
+            if (ev.target === j) ataFechar()
+          })
+          document.addEventListener('keydown', ataTecla)
+          $('janAtaFechar').focus()
+        }
+
+        /* imprime só o documento da ata (iframe oculto — não depende de pop-up
+           e nunca reescreve a página; layout limpo, sem botões) */
+        function ataImprimir() {
+          var antigo = document.getElementById('ataPrintFrame')
+          if (antigo) antigo.parentNode.removeChild(antigo)
+          var fr = document.createElement('iframe')
+          fr.id = 'ataPrintFrame'
+          fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0'
+          document.body.appendChild(fr)
+          var doc = fr.contentWindow.document
+          doc.open()
+          doc.write(
+            '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
+              '<title>Ata da sessão de disputa — Planner</title><style>' +
+              'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1b2333;' +
+              'max-width:860px;margin:0 auto;padding:26px 30px;font-size:12px;line-height:1.5}' +
+              '@page{margin:14mm}' +
+              ATA_CSS +
+              '</style></head><body>' +
+              (ATA_HTML_CORRENTE || ataGerarHtml()) +
+              '</body></html>',
+          )
+          doc.close()
+          setTimeout(function () {
+            try {
+              fr.contentWindow.focus()
+              fr.contentWindow.print()
+            } catch (e) {
+              alert('Não foi possível abrir a impressão: ' + e.message)
+            }
+          }, 350)
+        }
+
+        ;(function () {
+          var b = $('btnGerarAta')
+          if (b) b.addEventListener('click', ataAbrir)
+        })()
 
         load()
         migrarHistGlobal()
