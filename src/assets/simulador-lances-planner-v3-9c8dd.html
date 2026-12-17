@@ -2202,6 +2202,37 @@
         <div id="avisoConfig" style="margin-bottom: 12px"></div>
         <div id="disputaDezPct" style="display: none; margin-bottom: 12px"></div>
 
+        <!-- v0.0.103 — CRONÔMETRO DA SESSÃO DE DISPUTA (recurso novo, só aqui;
+             não são os Cronometros antigos). Estado persiste com a licitação. -->
+        <div class="card" id="cronoSessaoCard" style="margin-bottom: 12px">
+          <div class="row" style="gap: 10px">
+            <span
+              style="
+                font-size: 11px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.4px;
+                color: var(--txt2);
+              "
+              >Sessão da disputa</span
+            >
+            <span
+              id="cronoSessaoTempo"
+              style="font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums"
+              >00:00:00</span
+            >
+            <span id="cronoSessaoEstado" style="font-size: 10.5px; color: var(--txt2)"></span>
+            <span class="row" style="margin-left: auto">
+              <button class="act sm" id="btnCronoSessao">Iniciar</button>
+              <button class="act ghost sm" id="btnCronoSessaoZerar">Zerar</button>
+            </span>
+          </div>
+          <div class="hint" style="margin-top: 6px">
+            Tempo total da sessão, salvo junto da licitação: continua de onde parou ao reabrir a
+            janela, após F5 ou em outro computador. Fica em âmbar após 1 hora.
+          </div>
+        </div>
+
         <div class="crono-dupla" id="cronosWrap"></div>
         <div class="crono-gera">
           <button class="act ghost sm" id="btnCronoNovo">+ Novo cronômetro</button>
@@ -3210,7 +3241,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.84 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.103 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -3786,6 +3817,7 @@
           rodadas: [],
           extr: null,
           escada: null, // {partida, limite, degraus, gerada} — programação salva no sistema
+          cronoSessao: null, // v0.0.103 — cronômetro da sessão de disputa
         }
 
         function load() {
@@ -4000,6 +4032,7 @@
             rodadas: [],
             extr: null,
             escada: null,
+            cronoSessao: null, // v0.0.103 — cronômetro da sessão de disputa
             numParticipantes: null,
             fornecedorNum: null,
           }
@@ -7707,6 +7740,16 @@
             if (p.descontoDesejado != null && !isNaN(parseFloat(p.descontoDesejado)))
               S.descontoDesejado = parseFloat(p.descontoDesejado) || 0
           }
+          /* v0.0.103 — cronômetro da sessão voltando do servidor: só campos
+             conhecidos, e 0/nulo não zera um cronômetro legítimo zerado
+             localmente (o Zerar gravou {inicio:null, acumulado:0} no servidor) */
+          if (estado.cronoSessao && typeof estado.cronoSessao === 'object') {
+            var csx = estado.cronoSessao
+            S.cronoSessao = {
+              inicio: typeof csx.inicio === 'number' && csx.inicio > 0 ? csx.inicio : null,
+              acumulado: typeof csx.acumulado === 'number' && csx.acumulado > 0 ? csx.acumulado : 0,
+            }
+          }
           if (estado.disputa && Array.isArray(estado.disputa.rodadas))
             S.rodadas = estado.disputa.rodadas.slice()
           regAud('Início', 'Carregou estado compartilhado', 'etapa: ' + e)
@@ -7719,6 +7762,8 @@
           render()
           renderChecklistAba()
           renderCompartilhado()
+          /* o cronômetro da sessão volta a mostrar o tempo restaurado */
+          cronoSessaoAgendar()
         }
         /* salva o estado completo da licitação ativa (checklist/edital/
            parâmetros/etapa/disputa) junto com o registro compartilhado */
@@ -7759,6 +7804,8 @@
           var h = lerHist()
           return {
             etapa: (id && EST_ETAPAS[id]) || 'checklist',
+            /* v0.0.103 — cronômetro da sessão vai junto do estado compartilhado */
+            cronoSessao: S.cronoSessao || null,
             checklist: lerChecklist(),
             editalDados: S.editalDados || null,
             parametros: {
@@ -12593,6 +12640,9 @@
           renderLicitacaoUI()
           renderInicio()
           renderChecklistAba()
+          /* v0.0.103 — cronômetro da sessão segue a licitação ativa: um
+             único interval, sempre limpo e recriado aqui */
+          cronoSessaoAgendar()
         }
 
         /* ---------- sessão ---------- */
@@ -14787,10 +14837,98 @@
           if (bAI) bAI.addEventListener('click', certLerEdital)
         }
 
+        /* =====================================================================
+          v0.0.103 — CRONÔMETRO DA SESSÃO DE DISPUTA (aba 2. Disputa).
+          Recurso NOVO — nada a ver com os Cronometros antigos (apagados).
+          Estado em S.cronoSessao = {inicio: timestamp|null, acumulado: ms}:
+          o decorrido é SEMPRE calculado desses dois campos, nunca gravado a
+          cada segundo. Persiste pelo mesmo mecanismo do resto
+          (lerEstadoAtual → sincronizarEstadoCompartilhado → servidor →
+          aplicarEstadoCompartilhado), então F5, fechar/reabrir a janela ou
+          abrir de outro computador mostram o mesmo tempo em curso.
+          UM único interval: cronoSessaoAgendar limpa o anterior antes de
+          criar outro — renders periódicos da disputa não duplicam timers.
+          ===================================================================== */
+        var SESS_TIMER = null
+        function cronoSessaoMs() {
+          var cs = S.cronoSessao
+          if (!cs) return 0
+          if (cs.inicio) return (cs.acumulado || 0) + (Date.now() - cs.inicio)
+          return cs.acumulado || 0
+        }
+        function cronoSessaoFmt(ms) {
+          var s = Math.floor(ms / 1000)
+          var p2 = function (x) {
+            return (x < 10 ? '0' : '') + x
+          }
+          return p2(Math.floor(s / 3600)) + ':' + p2(Math.floor((s % 3600) / 60)) + ':' + p2(s % 60)
+        }
+        function cronoSessaoPararTimer() {
+          if (SESS_TIMER) {
+            clearInterval(SESS_TIMER)
+            SESS_TIMER = null
+          }
+        }
+        function cronoSessaoRender() {
+          var t = $('cronoSessaoTempo')
+          if (!t) return
+          var ms = cronoSessaoMs()
+          t.textContent = cronoSessaoFmt(ms)
+          /* destaque âmbar quando a sessão passa de 1 hora — a contagem segue */
+          t.style.color = ms >= 3600000 ? '#c99400' : ''
+          var rodando = !!(S.cronoSessao && S.cronoSessao.inicio)
+          var b = $('btnCronoSessao')
+          if (b) b.textContent = rodando ? 'Pausar' : ms > 0 ? 'Retomar' : 'Iniciar'
+          var e = $('cronoSessaoEstado')
+          if (e) e.textContent = rodando ? 'contando…' : ms > 0 ? 'pausado' : ''
+        }
+        function cronoSessaoAgendar() {
+          cronoSessaoPararTimer()
+          cronoSessaoRender()
+          if (S.cronoSessao && S.cronoSessao.inicio)
+            SESS_TIMER = setInterval(cronoSessaoRender, 1000)
+        }
+        function cronoSessaoGravar() {
+          /* grava local e envia o estado inteiro ao servidor (mesmo mecanismo
+            dos parâmetros); só nas ações do usuário — nunca a cada segundo */
+          save()
+          sincronizarEstadoCompartilhado()
+        }
+        function cronoSessaoAlternar() {
+          if (!S.cronoSessao || typeof S.cronoSessao !== 'object')
+            S.cronoSessao = { inicio: null, acumulado: 0 }
+          if (S.cronoSessao.inicio) {
+            /* Pausar: congela mantendo o total acumulado */
+            S.cronoSessao.acumulado = cronoSessaoMs()
+            S.cronoSessao.inicio = null
+          } else {
+            /* Iniciar/Retomar: retomar soma ao tempo anterior */
+            S.cronoSessao.inicio = Date.now()
+          }
+          cronoSessaoGravar()
+          cronoSessaoAgendar()
+        }
+        function cronoSessaoZerar() {
+          S.cronoSessao = { inicio: null, acumulado: 0 }
+          cronoSessaoGravar()
+          cronoSessaoAgendar()
+        }
+        function cronoSessaoInit() {
+          var b = $('btnCronoSessao')
+          if (b) b.addEventListener('click', cronoSessaoAlternar)
+          var z = $('btnCronoSessaoZerar')
+          if (z) z.addEventListener('click', cronoSessaoZerar)
+          /* aba volta a ficar visível: re-renderiza (o navegador atrasa os
+            intervalos em aba oculta) e reagenda sem duplicar o timer */
+          document.addEventListener('visibilitychange', cronoSessaoAgendar)
+          cronoSessaoAgendar()
+        }
+
         load()
         migrarHistGlobal()
         render()
         cronoInit()
+        cronoSessaoInit()
         inicioInit()
         acompInit()
         certamesInit()
