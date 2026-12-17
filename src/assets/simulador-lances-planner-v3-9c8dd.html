@@ -3281,7 +3281,7 @@
         ><span class="dot"></span>aplicativo local, sem envio de dados
       </div>
       <div style="opacity: 0.85">
-        v0.0.108 · ferramenta de apoio — não substitui o edital nem a plataforma
+        v0.0.109 · ferramenta de apoio — não substitui o edital nem a plataforma
       </div>
     </footer>
 
@@ -14998,6 +14998,13 @@
             S.cronoSessao.alertou = true
             cronoSessaoGravar()
             cronoSessaoAlertaSonoro()
+            /* v0.0.109 — estourou o tempo limite: a sessão fecha aqui (mesma
+               sessaoFechar do Pausar/Zerar; sem alerta extra e sem duplicar
+               o fechamento) e a ata abre automaticamente — 100% leitura */
+            if (sessaoFechar(Date.now())) {
+              cronoSessaoGravar()
+              ataFimSessao()
+            }
           }
           var b = $('btnCronoSessao')
           if (b) b.textContent = rodando ? 'Pausar' : ms > 0 ? 'Retomar' : 'Iniciar'
@@ -15029,10 +15036,12 @@
             /* Pausar: v0.0.106 — FECHA a sessão corrente no histórico de
                sessões e congela mantendo o total acumulado */
             var fimTs = Date.now()
-            sessaoFechar(fimTs)
             cronoSessaoSilenciarAlerta()
             S.cronoSessao.acumulado = cronoSessaoMs(fimTs)
             S.cronoSessao.inicio = null
+            /* v0.0.109 — a ata abre automaticamente ao fim da sessão (só se
+               a sessão foi de fato registrada no histórico; leitura pura) */
+            if (sessaoFechar(fimTs)) ataFimSessao()
             renderHistSessoes()
           } else {
             /* Iniciar/Retomar: retomar soma ao tempo anterior; prepara o áudio
@@ -15049,7 +15058,7 @@
         function cronoSessaoZerar() {
           /* v0.0.106 — Zerar fecha a sessão corrente no histórico (a duração é
             a mesma contagem exibida) e reinicia o cronômetro; o histórico fica */
-          sessaoFechar(Date.now())
+          if (sessaoFechar(Date.now())) ataFimSessao()
           cronoSessaoSilenciarAlerta()
           S.cronoSessao = { inicio: null, acumulado: 0, alertou: false }
           cronoSessaoGravar()
@@ -15086,7 +15095,7 @@
           var inicio = S.cronoSessao.inicio
           var ms = cronoSessaoMs(fimTs || Date.now())
           /* sessão de menos de 1s (pausar/zerar sem ter contado): não registra */
-          if (ms < 1000) return
+          if (ms < 1000) return false
           /* nº de lances desta sessão: rodadas fechadas ENTRE Iniciar e agora */
           var lances = (S.rodadas ? S.rodadas.length : 0) - (S.cronoSessao.lancesInicio || 0)
           S.sessoes = Array.isArray(S.sessoes) ? S.sessoes : []
@@ -15098,6 +15107,7 @@
             limiteAtingido: S.cronoSessaoLimite != null && ms >= S.cronoSessaoLimite * 60000,
           })
           if (S.sessoes.length > 200) S.sessoes = S.sessoes.slice(-200)
+          return true
         }
         /* v0.0.106 — card "Histórico de sessões" da aba Disputa: lista as
            sessões fechadas desta licitação, da mais recente para a mais antiga */
@@ -15155,6 +15165,13 @@
            (ataGerarHtml) é embrulhado num documento Word HTML (.doc, mhtml
            de Word com cabeçalho de office) e baixado como Blob — 100% no
            navegador, sem biblioteca, sem CDN, sem rede; nada é gravado.
+           v0.0.109 — GERADA AUTOMATICAMENTE AO FIM DA SESSÃO: quando um ciclo
+           do cronômetro é fechado (Pausar, Zerar ou tempo limite estourado,
+           ver ataFimSessao), o MESMO modal do botão "📄 Gerar ata" abre sozinho
+           com a linha "Gerada automaticamente ao fim da sessão — <data/hora>"
+           no cabeçalho (flag ATA_AUTO lida por ataGerarHtml/ataAvisoAuto).
+           Modal já aberta = o corpo é atualizado no lugar (nunca empilha).
+           Somente leitura: nada além do que o fechamento da sessão já grava.
            ===================================================================== */
         var ATA_CSS =
           '.ata-tb{width:100%;border-collapse:collapse;margin:8px 0 4px;font-size:12px}' +
@@ -15206,7 +15223,8 @@
             '<div style="font-size:20px;font-weight:800;color:#1860a8;margin-top:3px">Ata da sessão de disputa</div>' +
             '<div style="font-size:10.5px;color:#5a6478;margin-top:4px">Emitida em ' +
             new Date().toLocaleString('pt-BR') +
-            '</div></div>'
+            '</div></div>' +
+            ataAvisoAuto()
           h += ataSec('1. Identificação da licitação')
           h +=
             '<table class="ata-tb"><tbody>' +
@@ -15365,6 +15383,20 @@
           return h
         }
 
+        /* v0.0.109 — geração automática ao fim da sessão: quando TRUE, a ata
+           leva a linha "Gerada automaticamente ao fim da sessão — …" no
+           cabeçalho do documento (lida pelo ataGerarHtml; o botão manual
+           nunca a acende) */
+        var ATA_AUTO = false
+        function ataAvisoAuto() {
+          if (!ATA_AUTO) return ''
+          return (
+            '<div style="font-size:11.5px;color:#a80018;margin:2px 0 8px"><b>' +
+            'Gerada automaticamente ao fim da sessão — ' +
+            new Date().toLocaleString('pt-BR') +
+            '</b></div>'
+          )
+        }
         function ataAbrir() {
           var antiga = $('janAta')
           if (antiga) antiga.parentNode.removeChild(antiga)
@@ -15381,7 +15413,9 @@
             '<small style="color:var(--txt2)">Somente leitura — gerada a partir do estado atual da licitação</small></div>' +
             '<button class="act ghost sm" id="janAtaFechar" aria-label="Fechar ata">Fechar ✕</button></div>' +
             '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif">' +
+            '<div id="janAtaCorpo">' +
             ATA_HTML_CORRENTE +
+            '</div>' +
             '</div>' +
             '<div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px">' +
             '<button class="act" id="btnAtaWord">⬇ Exportar Word</button>' +
@@ -15406,6 +15440,33 @@
           })
           document.addEventListener('keydown', ataTecla)
           $('janAtaFechar').focus()
+        }
+
+        /* v0.0.109 — geração AUTOMÁTICA da ata ao fim da sessão de disputa.
+           Chamada logo após o fechamento do ciclo (Pausar, Zerar ou tempo
+           limite estourado), quando sessaoFechar() já registrou a sessão em
+          S.sessoes e o estado já foi gravado/sincronizado: 100% leitura.
+          Se a modal já estiver aberta, atualiza o corpo em vez de empilhar
+          janelas; nunca toca alerta sonoro extra nem duplica o fechamento. */
+        function ataFimSessao() {
+          var ja = $('janAta')
+          if (ja) {
+            ATA_AUTO = true
+            try {
+              ATA_HTML_CORRENTE = ataGerarHtml()
+            } finally {
+              ATA_AUTO = false
+            }
+            var corpo = $('janAtaCorpo')
+            if (corpo) corpo.innerHTML = ATA_HTML_CORRENTE
+            return
+          }
+          ATA_AUTO = true
+          try {
+            ataAbrir()
+          } finally {
+            ATA_AUTO = false
+          }
         }
 
         /* imprime só o documento da ata (iframe oculto — não depende de pop-up
